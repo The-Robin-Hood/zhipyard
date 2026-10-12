@@ -1,0 +1,37 @@
+/** Module-level mutable state shared between modules. */
+import type { AtlasData } from "./data.ts";
+import type { TUI } from "@earendil-works/pi-tui";
+
+export const state = {
+	/** TUI of the mounted bar, used to request a re-render. */
+	tui: undefined as TUI | undefined,
+	/** Session name, or "" when unnamed. */
+	title: "",
+	/** Loaded skill count (matches pi's startup listing). */
+	skills: 0,
+	/** Loaded extension count (approximate; see data.ts). */
+	extensions: 0,
+	/** Newer pi version from npm, when one exists. */
+	latestVersion: undefined as string | undefined,
+	/** Upstream provider that served the latest OpenRouter request, when known. */
+	provider: undefined as string | undefined,
+	/** Cached context breakdown, refreshed after each message. */
+	context: undefined as
+		| {
+				actual: number;
+				limit: number;
+				percent: number;
+				categories: { label: string; value: number; color: string }[];
+		  }
+		| undefined,
+	/** Cumulative session usage from the current branch. */
+	stats: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 },
+	/** Per-M input/output rates of the provider serving the current model, when known. */
+	pricing: undefined as { input: number; output: number; cache:number,label: string } | undefined,
+	/** Last persisted per-request record, restored from the session on resume/reload. */
+	last: undefined as AtlasData | undefined,
+	/** Guards the one-shot first-request naming. */
+	namingInFlight: false,
+	/** Timer that clears the notice widget. */
+	noticeTimer: undefined as ReturnType<typeof setTimeout> | undefined,
+};

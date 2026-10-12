@@ -1,0 +1,7 @@
+node_modules/
+.state/
+auth.json
+models-store.json
+sessions/
+crashes.json
+log.txt
