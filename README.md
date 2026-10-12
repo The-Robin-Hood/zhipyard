@@ -17,17 +17,28 @@ zeus/                      the factory
 
 | Daemon | Job | Status |
 |-----|-----|--------|
-| **atlas** | Layout constructor: bar, widgets, session naming, usage stats. Commands keep their historical names: `/zeus`, `/zeus-rename`, `/zeus-session`, `/zeus-notify`. | active |
+| **atlas** | Layout constructor: bar, widgets, session naming. Computes nothing — asks athena to bill, reads the result from hestia. Commands keep their historical names: `/zeus`, `/zeus-rename`, `/zeus-session`, `/zeus-notify`. | active |
+| **athena** | The calculator: knows provider pricing (fetches OpenRouter endpoint rates once per model per session, else uses catalog rates), does all cost/token math, persists via hestia. Also captures the routed upstream from OpenRouter stream events herself. | active |
 
 <!-- Upcoming daemons (not yet implemented): -->
 <!-- | **operators** ("the labours") | Sub-agent roster — each operator is one dedicated worker. Will be handled its own way later. | deferred | -->
-<!-- | **hestia** | Keeper of state: manages persisted session records; other extensions read from it. | planned | -->
+<!-- | **hestia** | Keeper of state: the single owner of session persistence. Daemons write records through her and read via her events. | active | -->
 
 ## Contracts
 
-- **`zeus-data`** — the shared session-file record (usage per request). Written
-  by atlas today, intended to be read/written by Hestia and others. Its shape
-  is a cross-extension contract, not private state. Changing it needs care.
+- **`zeus-data`** — the one merged session-file record holding every daemon's
+  durable state, sections keyed by daemon name. A daemon's section shape is its
+  own contract with its readers; changing it needs care.
+- **the billing flow** — atlas sees usage → emits `athena:bill { usage, model }`
+  → athena prices it (cached upstream rates or catalog fallback, refined by one
+  endpoint fetch per model per session), computes totals, writes via
+  `hestia:write { daemon: "athena" }` → atlas mirrors the record into the bar on
+  `hestia:changed`. Atlas holds no math; athena holds no rendering.
+- **hestia's event API** — the bus is synchronous, so these events are calls:
+  `hestia:read { key, cb }`, `hestia:write { key, data }` (persists as a custom
+  entry, broadcasts `hestia:changed`), `hestia:restored { keys }` after rebuild.
+  Keys are custom-entry types owned by their daemon. Daemons own record shapes;
+  hestia stores them opaquely.
 - Widget/status keys (`atlas:*` in `config.ts`) are namespaced per daemon and must
   never collide.
 

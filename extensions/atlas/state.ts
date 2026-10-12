@@ -1,5 +1,5 @@
 /** Module-level mutable state shared between modules. */
-import type { AtlasData } from "./data.ts";
+import type { BillRecord } from "../athena/types.ts";
 import type { TUI } from "@earendil-works/pi-tui";
 
 export const state = {
@@ -29,7 +29,7 @@ export const state = {
 	/** Per-M input/output rates of the provider serving the current model, when known. */
 	pricing: undefined as { input: number; output: number; cache:number,label: string } | undefined,
 	/** Last persisted per-request record, restored from the session on resume/reload. */
-	last: undefined as AtlasData | undefined,
+	last: undefined as BillRecord | undefined,
 	/** Guards the one-shot first-request naming. */
 	namingInFlight: false,
 	/** Timer that clears the notice widget. */

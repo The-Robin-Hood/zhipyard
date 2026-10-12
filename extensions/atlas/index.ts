@@ -19,28 +19,36 @@
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { ATLAS } from "./config.ts";
 import { refreshContext } from "./context.ts";
-import { checkUpdate, formatAtlasData, lastAtlasData, persistUsage, refreshMeta, refreshStats, restoreAtlasData } from "./data.ts";
+import { applyRecord, athenaRecord, checkUpdate, formatAthenaData, refreshMeta } from "./data.ts";
 import { installAtlas, restoreDefaults } from "./layout.ts";
 import { contextDigest, pickName, userMessageCount } from "./naming.ts";
 import { clearNoticeTimer, atlasNotify } from "./notify.ts";
-import { refreshPricing, registerProvider } from "./provider.ts";
 import { state } from "./state.ts";
 
 export default function atlas(pi: ExtensionAPI) {
-	registerProvider(pi);
 	pi.on("session_start", (_event, ctx) => {
 		if (ctx.mode !== "tui") return;
 		state.title = pi.getSessionName() ?? "";
-		state.provider = undefined;
 		refreshMeta(pi, ctx.cwd);
 		refreshContext(ctx, pi);
-		refreshStats(ctx);
-		// Runs last: the persisted totals and rates override the fresh computation.
-		restoreAtlasData(ctx);
-		void refreshPricing(ctx);
 		if (ATLAS.enabled) installAtlas(ctx);
 		else restoreDefaults(ctx);
 		void checkUpdate();
+	});
+
+	// Athena seeds the bar from the persisted record once hestia has rebuilt.
+	pi.events.on("hestia:restored", () => {
+		const record = athenaRecord(pi);
+		if (record) applyRecord(record);
+		state.tui?.requestRender();
+	});
+
+	// Athena refined a record (upstream rates landed) or rewrote it.
+	pi.events.on("hestia:changed", (event) => {
+		if ((event as { daemon?: string }).daemon !== "athena") return;
+		const record = athenaRecord(pi);
+		if (record) applyRecord(record);
+		state.tui?.requestRender();
 	});
 
 	pi.on("session_info_changed", (event) => {
@@ -64,29 +72,39 @@ export default function atlas(pi: ExtensionAPI) {
 			});
 	});
 
-	// Entries land in the session file after message_end, so the stats refresh waits for agent_end.
 	pi.on("agent_end", (_event, ctx) => {
 		if (ctx.mode !== "tui") return;
-		refreshStats(ctx);
-		void refreshPricing(ctx);
 		state.tui?.requestRender();
 	});
 
 	pi.on("message_end", (event, ctx) => {
-		// Persist in every mode; the entry lands before the message itself does, so
-		// refreshStats below (and the totals inside persistUsage) exclude it.
-		refreshStats(ctx);
-		persistUsage(pi, ctx, "usage" in event.message ? event.message.usage : undefined);
+		// Bill in every mode, on billed messages only: athena scans the session
+		// history (which excludes the message still landing) and adds this
+		// request's usage to the totals.
+		const usage = "usage" in event.message ? event.message.usage : undefined;
+		if (usage) {
+			pi.events.emit("athena:bill", {
+				usage,
+				model: ctx.model ? { id: ctx.model.id, provider: ctx.model.provider, cost: ctx.model.cost } : undefined,
+			});
+			const record = athenaRecord(pi);
+			if (record) applyRecord(record);
+		}
 		if (ctx.mode !== "tui") return;
 		refreshContext(ctx, pi);
-		void refreshPricing(ctx);
 		state.tui?.requestRender();
 	});
 
 	pi.on("session_compact", (_event, ctx) => {
+		// No request usage; athena just rescans history so the totals include it.
+		pi.events.emit("athena:bill", {
+			usage: undefined,
+			model: ctx.model ? { id: ctx.model.id, provider: ctx.model.provider, cost: ctx.model.cost } : undefined,
+		});
+		const record = athenaRecord(pi);
+		if (record) applyRecord(record);
 		if (ctx.mode !== "tui") return;
 		refreshContext(ctx, pi);
-		refreshStats(ctx);
 		state.tui?.requestRender();
 	});
 
@@ -113,12 +131,12 @@ export default function atlas(pi: ExtensionAPI) {
 	pi.registerCommand("zeus-session", {
 		description: "Show persisted usage for the last request",
 		handler: async (_args: string, ctx: ExtensionCommandContext) => {
-			const data = lastAtlasData(ctx);
+			const data = athenaRecord(pi);
 			if (!data) {
 				ctx.ui.notify("No usage recorded yet", "warning");
 				return;
 			}
-			ctx.ui.notify(formatAtlasData(data), "info");
+			ctx.ui.notify(formatAthenaData(data), "info");
 		},
 	});
 

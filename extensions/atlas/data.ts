@@ -1,12 +1,15 @@
-/** Skill and extension counts, and the pi update check. */
+/**
+ * Display data for the bar. Atlas computes nothing here: usage, pricing and
+ * cost live in athena, persisted by hestia; atlas reads the `athena` section
+ * of `zeus-data` and copies it into its render state.
+ */
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { AssistantMessage } from "@earendil-works/pi-ai";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { VERSION, getAgentDir, loadSkillsFromDir } from "@earendil-works/pi-coding-agent";
+import type { BillRecord } from "../athena/types.ts";
 import { state } from "./state.ts";
-import { logger } from "./logger.ts";
 
 /** A source path that names real code, not a built-in (`builtin:read`) or inline tool. */
 const isRealPath = (path: string | undefined): path is string =>
@@ -67,154 +70,34 @@ export function refreshMeta(pi: ExtensionAPI, cwd: string): void {
 	state.extensions = countExtensions(pi);
 }
 
-/**
- * Sum tokens over every billed request, like pi's own footer: every entry is
- * billed once, and a resumed session shows its old totals with no new request.
- * Cost is not taken from the entries; it is recomputed at the current provider's
- * live rates (see `applyCost`), with cache tokens excluded.
- */
-export function refreshStats(ctx: ExtensionContext): void {
-	let input = 0;
-	let output = 0;
-	let cacheRead = 0;
-	let cacheWrite = 0;
-	const add = (usage: { input: number; output: number; cacheRead?: number; cacheWrite?: number } | undefined) => {
-		if (!usage) return;
-		input += usage.input;
-		output += usage.output;
-		cacheRead += usage.cacheRead ?? 0;
-		cacheWrite += usage.cacheWrite ?? 0;
-	};
-	for (const entry of ctx.sessionManager.getEntries()) {
-
-		let actualEntry: any;
-		try {
-			actualEntry = JSON.parse(JSON.stringify(entry));
-		} catch {
-			actualEntry = entry;
-		}
-
-		logger(`refreshStats entry ${entry.usage} ${JSON.stringify(actualEntry)}`);
-		if (entry.type === "usage") {
-			add(entry.usage);
-		} else if ((entry.type === "branch_summary" || entry.type === "compaction") && entry.usage) {
-			add(entry.usage);
-		} else if (entry.type === "message") {
-			if (entry.message.role === "toolResult") add(entry.message.usage);
-			else if (entry.message.role === "assistant") add((entry.message as AssistantMessage).usage);
-		}
-	}
-	state.stats = { input, output, cacheRead, cacheWrite, cost: applyCost(input, output,cacheRead) };
+/** Athena's section of the latest merged `zeus-data` record, or undefined. */
+export function athenaRecord(pi: ExtensionAPI): BillRecord | undefined {
+	let found: BillRecord | undefined;
+	pi.events.emit("hestia:read", { daemon: "athena", cb: (data) => (found = data as BillRecord | undefined) });
+	return found;
 }
 
-/** Session cost at the current provider's per-M rates; cache tokens excluded. */
-export function applyCost(input: number, output: number,cacheRead: number): number {
-	const rates = state.pricing;
-	return rates ? (input * rates.input + output * rates.output + cacheRead * rates.cache) / 1e6 : 0;
-}
-
-/** Durable per-request usage record appended to the session file as `zeus-data`. */
-export interface AtlasData {
-	provider: { name: string; inputCostPerM: number; outputCostPerM: number; cacheCostPerM: number };
-	inputToken: number;
-	outputToken: number;
-	cacheReadToken: number;
-	cacheWriteToken: number;
-	cost: number;
-	totalInputToken: number;
-	totalOutputToken: number;
-	totalCacheReadToken: number;
-	totalCacheWriteToken: number;
-	totalCost: number;
-}
-
-/**
- * Persist one billed message's usage to the session file via `pi.appendEntry`.
- * Totals are `state.stats` (refreshed just before this call, so it excludes the
- * current message) plus the request itself. Reads the existing calculation
- * results only; it changes no logic.
- */
-export function persistUsage(
-	pi: ExtensionAPI,
-	ctx: ExtensionContext,
-	usage: { input?: number; output?: number; cacheRead?: number; cacheWrite?: number } | undefined,
-): void {
-	if (!usage) return;
-	const input = usage.input ?? 0;
-	const output = usage.output ?? 0;
-	const cacheRead = usage.cacheRead ?? 0;
-	const cacheWrite = usage.cacheWrite ?? 0;
-	const totals = {
-		input: state.stats.input + input,
-		output: state.stats.output + output,
-		cacheRead: state.stats.cacheRead + cacheRead,
-		cacheWrite: state.stats.cacheWrite + cacheWrite,
-	};
-	// Fall back to the catalog rates when the routed provider's prices are not known yet.
-	const model = ctx.model;
-	const pricing = state.pricing ?? {
-		input: model?.cost.input ?? 0,
-		output: model?.cost.output ?? 0,
-		cache: model?.cost.cacheRead ?? 0,
-		label: model?.provider ?? "unknown",
-	};
-	pi.appendEntry<AtlasData>("zeus-data", {
-		provider: {
-			name: pricing.label,
-			inputCostPerM: pricing.input,
-			outputCostPerM: pricing.output,
-			cacheCostPerM: pricing.cache,
-		},
-		inputToken: input,
-		outputToken: output,
-		cacheReadToken: cacheRead,
-		cacheWriteToken: cacheWrite,
-		cost: applyCost(input, output, cacheRead),
-		totalInputToken: totals.input,
-		totalOutputToken: totals.output,
-		totalCacheReadToken: totals.cacheRead,
-		totalCacheWriteToken: totals.cacheWrite,
-		totalCost: applyCost(totals.input, totals.output, totals.cacheRead),
-	});
-}
-
-/** The most recent persisted `zeus-data` record on the current branch, or undefined. */
-export function lastAtlasData(ctx: ExtensionContext): AtlasData | undefined {
-	const entries = ctx.sessionManager.getBranch();
-	for (let i = entries.length - 1; i >= 0; i--) {
-		const entry = entries[i];
-		if (entry.type === "custom" && entry.customType === "zeus-data") return entry.data as AtlasData;
-	}
-	return undefined;
-}
-
-/**
- * Seed state from the last persisted record on session start, resume, or
- * reload: provider name, its rates (so the first cost is not 0), and the
- * cumulative totals. Call after `refreshStats` so the persisted numbers win.
- */
-export function restoreAtlasData(ctx: ExtensionContext): void {
-	const data = lastAtlasData(ctx);
-	if (!data) return;
-	state.last = data;
-	state.provider = data.provider.name;
+/** Copy athena's persisted record into the bar's render state. No math. */
+export function applyRecord(record: BillRecord): void {
+	state.last = record;
+	state.provider = record.provider.name;
 	state.pricing = {
-		input: data.provider.inputCostPerM,
-		output: data.provider.outputCostPerM,
-		cache: data.provider.cacheCostPerM,
-		label: data.provider.name,
+		input: record.provider.inputCostPerM,
+		output: record.provider.outputCostPerM,
+		cache: record.provider.cacheCostPerM,
+		label: record.provider.name,
 	};
 	state.stats = {
-		input: data.totalInputToken,
-		output: data.totalOutputToken,
-		cacheRead: data.totalCacheReadToken,
-		cacheWrite: data.totalCacheWriteToken,
-		cost: data.totalCost,
+		input: record.totalInputToken,
+		output: record.totalOutputToken,
+		cacheRead: record.totalCacheReadToken,
+		cacheWrite: record.totalCacheWriteToken,
+		cost: record.totalCost,
 	};
 }
 
-/** Last request and cumulative totals, as persisted by `persistUsage`. */
-export function formatAtlasData(d: AtlasData): string {
+/** Last request and cumulative totals, as computed by athena. */
+export function formatAthenaData(d: BillRecord): string {
 	const n = (v: number) => v.toLocaleString("en-US");
 	return [
 		`Provider: ${d.provider.name}`,
