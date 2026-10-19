@@ -64,6 +64,22 @@ export function topBarLines(theme: Theme, width: number): string[] {
 	return [border, ...barLines(theme, width), border];
 }
 
+/** Blank rows matching the pinned bar (border + BAR_ROWS + border), so the overlay never hides transcript content. */
+export const TOP_BAR_ROWS = BAR_ROWS + 1;
+
+/**
+ * Reserve the bar's height as the document's first element.
+ *
+ * Pi has no top inset for overlays, so the transcript's first rows sit under the
+ * bar. Replacing the header slot with a spacer pushes real content below it.
+ */
+export function installBarSpacer(ctx: ExtensionContext): void {
+	ctx.ui.setHeader((_tui, _theme) => ({
+		render: (_width: number): string[] => Array.from({ length: TOP_BAR_ROWS }, () => ""),
+		invalidate() {},
+	}));
+}
+
 let headerClose: (() => void) | undefined;
 
 /**

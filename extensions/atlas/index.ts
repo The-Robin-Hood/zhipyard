@@ -151,10 +151,10 @@ export default function atlas(pi: ExtensionAPI) {
 			ATLAS.enabled = !ATLAS.enabled;
 			if (ATLAS.enabled) {
 				installAtlas(ctx);
-				ctx.ui.notify("atlas: on", "info");
+				ctx.ui.notify("zeus: on", "info");
 			} else {
 				restoreDefaults(ctx);
-				ctx.ui.notify("atlas: off (default layout)", "info");
+				ctx.ui.notify("zeus: off (default layout)", "info");
 			}
 		},
 	});

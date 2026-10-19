@@ -1,7 +1,7 @@
 /** The non-bar slots, and install/restore for the whole layout. */
 import type { ExtensionContext, ReadonlyFooterDataProvider, Theme } from "@earendil-works/pi-coding-agent";
 import type { Component, TUI } from "@earendil-works/pi-tui";
-import { closeTopBar, installTopBar } from "./bar.ts";
+import { closeTopBar, installBarSpacer, installTopBar } from "./bar.ts";
 import { KEY, ATLAS } from "./config.ts";
 import { state } from "./state.ts";
 
@@ -50,7 +50,10 @@ function installEditor(ctx: ExtensionContext): void {
 /** Install every slot that is switched on. */
 export function installAtlas(ctx: ExtensionContext): void {
 	const { ui } = ctx;
-	if (ATLAS.header) installTopBar(ctx);
+	if (ATLAS.header) {
+		installBarSpacer(ctx);
+		installTopBar(ctx);
+	}
 	if (ATLAS.aboveEditor) ui.setWidget(KEY.aboveEditor, aboveEditorWidget(), { placement: "aboveEditor" });
 	if (ATLAS.belowEditor) ui.setWidget(KEY.belowEditor, belowEditorWidget(), { placement: "belowEditor" });
 	if (ATLAS.footer) ui.setFooter(footerFactory());
