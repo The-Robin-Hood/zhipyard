@@ -2,7 +2,7 @@
 import { homedir } from "node:os";
 import type { ExtensionContext, ReadonlyFooterDataProvider, Theme } from "@earendil-works/pi-coding-agent";
 import type { Component, TUI } from "@earendil-works/pi-tui";
-import { truncateToWidth } from "@earendil-works/pi-tui";
+import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { closeTopBar, installBarSpacer, installTopBar } from "./bar.ts";
 import { KEY, ATLAS } from "./config.ts";
 import { state } from "./state.ts";
@@ -32,30 +32,46 @@ const shortenCwd = (cwd: string): string => {
 	return home && cwd.startsWith(home) ? `~${cwd.slice(home.length)}` : cwd;
 };
 
+/** Right-align a line within the footer width. ANSI colour codes do not count toward width. */
+const rightAlign = (s: string | undefined, w: number): string => {
+	const text = truncateToWidth(s ?? "", w);
+	const pad = w - visibleWidth(text);
+	return pad > 0 ? " ".repeat(pad) + text : text;
+};
+
 /**
  * One-line bottom bar: cwd, model, thinking level, and per-M rates.
  * Rates are athena's chosen-upstream rates when billed; the model's catalog rates fill in before that.
  */
-function footerLine(theme: Theme, width: number): string[] {
-	const sep = theme.fg("dim", "  •  ");
-	const parts: string[] = [];
-	if (state.cwd) parts.push(theme.fg("accent", shortenCwd(state.cwd)));
-	if (state.model?.name) parts.push(theme.fg("text", state.model.name));
-	if (state.thinking) parts.push(theme.fg("muted", `thinking: ${state.thinking}`));
 
-	const rates = state.pricing;
-	const fallback = state.model?.rates;
-	const input = rates?.input ?? fallback?.input;
-	const output = rates?.output ?? fallback?.output;
-	if (input != null && output != null) {
-		const label = rates?.label ?? state.model?.provider ?? "";
-		parts.push(theme.fg("dim", ` $${input.toFixed(2)}/M ·  $${output.toFixed(2)}/M${label ? ` (${label})` : ""}`));
-	}
-	const line1 = truncateToWidth(parts[0], width);
-	const line2 = truncateToWidth([parts[1], parts[2]].join(sep), width);
-	const line3 = truncateToWidth(parts[3] ?? "", width);
-	return [line1,line2,line3];
+function footerLine(theme: Theme, width: number): string[] {
+	const cwd = state.cwd
+		? theme.fg("accent", shortenCwd(state.cwd))
+		: "";
+	const model = state.model?.name
+		? theme.fg("text", state.model.name)
+		: "";
+	const thinking = state.thinking
+		? theme.fg("muted", `thinking: ${state.thinking}`)
+		: "";
+
+	const rates = state.pricing ?? state.model?.rates;
+	const pricing =
+		rates?.input != null && rates.output != null
+			? theme.fg(
+					"dim",
+					` $${rates.input.toFixed(2)}/M  $${rates.output.toFixed(2)}/M`,
+				)
+			: "";
+
+	const row = (left: string, right: string): string =>
+		left && right
+			? left.concat(rightAlign(right, Math.max(0, width - visibleWidth(left))))
+			: left || right;
+
+	return [row(model, cwd), row(thinking, pricing)];
 }
+
 
 /** Slot: footer (pinned bottom). Shows cwd, model, thinking level, and per-M rates. */
 function footerFactory(): (tui: TUI, theme: Theme, _footerData: ReadonlyFooterDataProvider) => Component {
