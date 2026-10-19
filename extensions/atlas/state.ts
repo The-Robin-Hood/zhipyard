@@ -7,6 +7,14 @@ export const state = {
 	tui: undefined as TUI | undefined,
 	/** Session name, or "" when unnamed. */
 	title: "",
+	/** Bottom bar: current working directory. */
+	cwd: "",
+	/** Bottom bar: the current model's name, base provider, and catalog per-M rates. */
+	model: undefined as
+		| { name: string; provider: string; rates: { input: number; output: number; cache: number } }
+		| undefined,
+	/** Bottom bar: current thinking level. */
+	thinking: undefined as string | undefined,
 	/** Loaded skill count (matches pi's startup listing). */
 	skills: 0,
 	/** Loaded extension count (approximate; see data.ts). */

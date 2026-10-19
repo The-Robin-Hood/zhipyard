@@ -16,7 +16,7 @@
  * slot lives inside the scroll view and cannot be pinned. Toggle with `/zeus`.
  */
 
-import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { ATLAS } from "./config.ts";
 import { refreshContext } from "./context.ts";
 import { applyRecord, athenaRecord, checkUpdate, formatAthenaData, refreshMeta } from "./data.ts";
@@ -29,6 +29,9 @@ export default function atlas(pi: ExtensionAPI) {
 	pi.on("session_start", (_event, ctx) => {
 		if (ctx.mode !== "tui") return;
 		state.title = pi.getSessionName() ?? "";
+		state.cwd = ctx.cwd;
+		setModel(ctx.model);
+		state.thinking = pi.getThinkingLevel();
 		refreshMeta(pi, ctx.cwd);
 		refreshContext(ctx, pi);
 		if (ATLAS.enabled) installAtlas(ctx);
@@ -53,6 +56,19 @@ export default function atlas(pi: ExtensionAPI) {
 
 	pi.on("session_info_changed", (event) => {
 		state.title = event.name ?? "";
+		state.tui?.requestRender();
+	});
+
+	// The bottom bar mirrors the current model and thinking level. A real switch
+	// drops the billed rates so the new model's catalog rates show until athena bills.
+	pi.on("model_select", (event) => {
+		setModel(event.model);
+		if (event.source !== "restore") state.pricing = undefined;
+		state.tui?.requestRender();
+	});
+
+	pi.on("thinking_level_select", (event) => {
+		state.thinking = event.level;
 		state.tui?.requestRender();
 	});
 
@@ -158,4 +174,20 @@ export default function atlas(pi: ExtensionAPI) {
 			}
 		},
 	});
+}
+
+/** Record the model shown on the bottom bar, with its catalog rates as the pre-bill fallback. */
+function setModel(model: ExtensionContext["model"]): void {
+	var modelName = model.name 
+	if (modelName && modelName.split(":").length > 1) {
+		modelName = modelName.split(":")[1]
+		modelName = modelName.trim()
+	}
+	state.model = model
+		? {
+				name: modelName || model.id,
+				provider: model.provider,
+				rates: { input: model.cost.input, output: model.cost.output, cache: model.cost.cacheRead },
+			}
+		: undefined;
 }
