@@ -1,3 +1,10 @@
+/** One row of the context dashboard. Colors must be theme tokens, not hex. */
+export type ContextCategory = {
+	label: string;
+	value: number;
+	color: "muted" | "dim" | "success" | "accent" | "borderMuted";
+};
+
 /** Module-level mutable state shared between modules. */
 import type { BillRecord } from "../athena/types.ts";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -42,7 +49,7 @@ export const state = {
 				actual: number;
 				limit: number;
 				percent: number;
-				categories: { label: string; value: number; color: string }[];
+				categories: ContextCategory[];
 		  }
 		| undefined,
 	/** Cumulative session usage from the current branch. */

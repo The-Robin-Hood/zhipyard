@@ -44,6 +44,7 @@ export async function pickName(ctx: ExtensionContext, source: string): Promise<s
 			messages: [
 				{
 					role: "user",
+					timestamp: Date.now(),
 					content:
 						"Give this coding session a short title. Use at most 5 words. " +
 						"Reply with the title only. No quotes. No period.\n\n" +

@@ -73,7 +73,7 @@ export function refreshMeta(pi: ExtensionAPI, cwd: string): void {
 /** Athena's section of the latest merged `zeus-data` record, or undefined. */
 export function athenaRecord(pi: ExtensionAPI): BillRecord | undefined {
 	let found: BillRecord | undefined;
-	pi.events.emit("hestia:read", { daemon: "athena", cb: (data) => (found = data as BillRecord | undefined) });
+	pi.events.emit("hestia:read", { daemon: "athena", cb: (data: unknown) => (found = data as BillRecord | undefined) });
 	return found;
 }
 

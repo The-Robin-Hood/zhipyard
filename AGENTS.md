@@ -126,17 +126,16 @@ These cost real time to learn. Don't re-derive them:
 bun build extensions/atlas/index.ts --target=node --external '@earendil-works/*' --outdir=/tmp/zeusbuild
 ```
 
-There is no test suite. The `tsc` check (strict) currently reports five
-pre-existing errors in the daemons; your change must not add a sixth:
+There is no test suite. The `tsc` check (strict) currently passes with no
+errors in the daemons — keep it that way. Quick check after edits:
 
-- `context.ts(112)` — `cat.color` is a free string, not `ThemeColor`
-- `data.ts(76)` — implicit `any`
-- `index.ts(107)` — `InputSource` vs `"command"` comparison
-- `index.ts(236)` — `setModel`: `model.name` read before the `model ?` guard
-- `naming.ts(45)` — missing `timestamp` in the namer message
+```bash
+cd /tmp/zeuscheck && npx tsc --noEmit -p tsconfig.json 2>&1 | rg zeus/extensions
+```
 
 `ctx.ui.theme.fg(...)` only accepts semantic tokens (`accent`, `muted`,
-`dim`, …) — never hex strings.
+`dim`, …) — never hex strings. If you need a colored value from data, type it
+as a token union (see `ContextCategory` in `state.ts`), never as `string`.
 
 ## Package mechanics
 
@@ -151,4 +150,3 @@ gallery. `auth.json`, `sessions/`, `log.txt` and friends are gitignored.
 - No git remote yet — `pi install git:github.com/The-Robin-Hood/zeus` is
   aspirational until the repo is pushed.
 - No LICENSE file despite `package.json` saying MIT.
-- The five `tsc` errors above.

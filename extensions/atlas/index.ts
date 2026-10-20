@@ -104,7 +104,7 @@ export default function atlas(pi: ExtensionAPI) {
 	// Name the session once, on the first user request only.
 	pi.on("input", (event, ctx) => {
 		const text = event.text?.trim();
-		if (!text || text.startsWith("/") || event.source === "command") return;
+		if (!text || text.startsWith("/")) return;
 		if (state.namingInFlight || pi.getSessionName() || userMessageCount(ctx) > 0) return;
 		state.namingInFlight = true;
 		void pickName(ctx, text)
@@ -228,16 +228,15 @@ function bindThinkingToggle(ctx: ExtensionContext): void {
 
 /** Record the model shown on the bottom bar, with its catalog rates as the pre-bill fallback. */
 function setModel(model: ExtensionContext["model"]): void {
-	var modelName = model.name 
-	if (modelName && modelName.split(":").length > 1) {
-		modelName = modelName.split(":")[1]
-		modelName = modelName.trim()
+	if (!model) {
+		state.model = undefined;
+		return;
 	}
-	state.model = model
-		? {
-				name: modelName || model.id,
-				provider: model.provider,
-				rates: { input: model.cost.input, output: model.cost.output, cache: model.cost.cacheRead },
-			}
-		: undefined;
+	let name = model.name;
+	if (name && name.includes(":")) name = name.split(":")[1].trim();
+	state.model = {
+		name: name || model.id,
+		provider: model.provider,
+		rates: { input: model.cost.input, output: model.cost.output, cache: model.cost.cacheRead },
+	};
 }

@@ -15,7 +15,7 @@
  */
 import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
-import { state } from "./state.ts";
+import { state, type ContextCategory } from "./state.ts";
 
 /** Fixed width of the right column, so the middle never shifts. */
 export const RIGHT_WIDTH = 33;
@@ -88,7 +88,7 @@ export function refreshContext(ctx: ExtensionContext, pi: ExtensionAPI): void {
 	const ratio = totalRaw > 0 ? actual / totalRaw : 1;
 	const scale = (n: number) => Math.round(n * ratio);
 
-	const categories = [
+	const categories: ContextCategory[] = [
 		{ label: "Sys", value: scale(systemRaw), color: "muted" },
 		{ label: "Tools", value: scale(toolDefsRaw), color: "dim" },
 		{ label: "Call", value: scale(toolUseRaw + toolResultRaw), color: "success" },
