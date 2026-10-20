@@ -1,5 +1,6 @@
 /** Module-level mutable state shared between modules. */
 import type { BillRecord } from "../athena/types.ts";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { TUI } from "@earendil-works/pi-tui";
 
 export const state = {
@@ -54,4 +55,8 @@ export const state = {
 	namingInFlight: false,
 	/** Timer that clears the notice widget. */
 	noticeTimer: undefined as ReturnType<typeof setTimeout> | undefined,
+	/** Timer ticking the busy spinner. */
+	busyTimer: undefined as ReturnType<typeof setInterval> | undefined,
+	/** UI binding that owns the busy widget. */
+	busyUi: undefined as ExtensionContext["ui"] | undefined,
 };

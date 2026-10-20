@@ -32,6 +32,7 @@ export const KEY = {
 	aboveEditor: "atlas:above",
 	belowEditor: "atlas:below",
 	status: "atlas:status",
+	busy: "atlas:busy",
 	notice: "atlas:notice",
 } as const;
 

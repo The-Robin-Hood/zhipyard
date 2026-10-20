@@ -23,7 +23,7 @@ import { refreshContext } from "./context.ts";
 import { applyRecord, athenaRecord, checkUpdate, formatAthenaData, refreshMeta } from "./data.ts";
 import { installAtlas, restoreDefaults } from "./layout.ts";
 import { contextDigest, pickName, userMessageCount } from "./naming.ts";
-import { clearNoticeTimer, atlasNotify } from "./notify.ts";
+import { atlasNotify, busyStart, clearBusy, clearNoticeTimer } from "./notify.ts";
 import { state } from "./state.ts";
 import {
 	appendThinking,
@@ -155,6 +155,7 @@ export default function atlas(pi: ExtensionAPI) {
 
 	pi.on("session_shutdown", () => {
 		clearNoticeTimer();
+		clearBusy();
 		unbindThinkingToggle?.();
 		unbindThinkingToggle = undefined;
 		closeThinkingPanel();
@@ -168,7 +169,13 @@ export default function atlas(pi: ExtensionAPI) {
 				ctx.ui.notify("Nothing to name yet", "warning");
 				return;
 			}
-			const name = await pickName(ctx, digest);
+			busyStart(ctx, "naming session");
+			let name: string | undefined;
+			try {
+				name = await pickName(ctx, digest);
+			} finally {
+				clearBusy();
+			}
 			if (!name) {
 				ctx.ui.notify("Could not generate a name", "warning");
 				return;

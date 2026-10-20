@@ -36,7 +36,7 @@ Atlas owns the pi TUI's visual slots. Each concern lives in its own file:
 `config.ts` (switches, keys, tunables), `brand.ts` (logo, bar dimensions),
 `bar.ts` (top bar render + overlay), `layout.ts` (slots, install/restore),
 `context.ts` (context dashboard), `data.ts` (counts, update check, athena mirror),
-`naming.ts` (session titles), `notify.ts` (self-clearing notices), `state.ts`
+`naming.ts` (session titles), `notify.ts` (self-clearing notices, busy spinner), `state.ts`
 (module-level render state).
 
 **Top bar.** Pi has no pinned top slot — row 0 belongs to the scroll view — so the
