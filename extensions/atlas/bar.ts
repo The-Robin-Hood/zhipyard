@@ -26,7 +26,7 @@ function barLines(theme: Theme, width: number): string[] {
 		(latestVersion ? theme.fg("warning", ` v${latestVersion}`) : ""),
 	].join(theme.fg("dim", " "));
 
-	const meta = theme.fg("dim", ` ${skillsCount} •  ${extensionCount}`);
+	const meta = theme.fg("dim", ` ${skillsCount} • 󰊗 ${extensionCount}`);
 
 	const { input, output, cacheRead, cacheWrite, cost } = state.stats;
 	const parts = [
