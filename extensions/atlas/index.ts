@@ -197,11 +197,6 @@ export default function atlas(pi: ExtensionAPI) {
 		},
 	});
 
-	pi.registerCommand("zeus-notify", {
-		description: "Test the atlas notification",
-		handler: async (args: string, ctx: ExtensionCommandContext) => atlasNotify(ctx, args || "Atlas notification"),
-	});
-
 	pi.registerCommand("zeus", {
 		description: "Toggle the atlas layout (off = pi default)",
 		handler: async (_args: string, ctx: ExtensionCommandContext) => {
