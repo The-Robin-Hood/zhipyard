@@ -15,6 +15,18 @@ export const state = {
 		| undefined,
 	/** Bottom bar: current thinking level. */
 	thinking: undefined as string | undefined,
+	/** Thinking overlay: buffered reasoning for the current run. */
+	thinkingText: "",
+	/** Thinking overlay: last known terminal height, used to size the panel. */
+	termHeight: 0,
+	/** Thinking overlay: whether the panel is currently drawn (false on narrow terminals). */
+	thinkingVisible: false,
+	/** Thinking overlay: rows scrolled back from the newest line; 0 follows the tail. */
+	thinkingScroll: 0,
+	/** Thinking overlay: largest useful `thinkingScroll`, refreshed on each render. */
+	thinkingMaxScroll: 0,
+	/** Thinking overlay: body height of the last render, used as the page step. */
+	thinkingBodyRows: 0,
 	/** Loaded skill count (matches pi's startup listing). */
 	skills: 0,
 	/** Loaded extension count (approximate; see data.ts). */

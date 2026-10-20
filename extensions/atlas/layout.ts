@@ -4,6 +4,7 @@ import type { ExtensionContext, ReadonlyFooterDataProvider, Theme } from "@earen
 import type { Component, TUI } from "@earendil-works/pi-tui";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { closeTopBar, installBarSpacer, installTopBar } from "./bar.ts";
+import { closeThinkingPanel } from "./thinking.ts";
 import { KEY, ATLAS } from "./config.ts";
 import { state } from "./state.ts";
 
@@ -101,6 +102,7 @@ function installEditor(ctx: ExtensionContext): void {
 
 /** Install every slot that is switched on. */
 export function installAtlas(ctx: ExtensionContext): void {
+	closeThinkingPanel(); // the panel starts hidden; Ctrl+T opens it
 	const { ui } = ctx;
 	if (ATLAS.header) {
 		installBarSpacer(ctx);
@@ -117,6 +119,7 @@ export function installAtlas(ctx: ExtensionContext): void {
 export function restoreDefaults(ctx: ExtensionContext): void {
 	const { ui } = ctx;
 	closeTopBar();
+	closeThinkingPanel();
 	ui.setHeader(undefined);
 	ui.setWidget(KEY.aboveEditor, undefined);
 	ui.setWidget(KEY.belowEditor, undefined);

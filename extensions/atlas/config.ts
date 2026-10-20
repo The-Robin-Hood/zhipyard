@@ -14,6 +14,19 @@ export const ATLAS: { enabled: boolean } & Record<Slot, boolean> = {
 	status: false,
 };
 
+/** Thinking overlay: a right-hand panel, hidden by default and toggled with Ctrl+T. */
+export const THINKING: {
+	width: `${number}%`;
+	minTermWidth: number;
+	bottomReserve: number;
+	maxChars: number;
+} = {
+	width: "37%",
+	minTermWidth: 70,
+	bottomReserve: 5, // rows kept clear for the editor and footer
+	maxChars: 50_000, // buffer cap; only the tail is rendered
+};
+
 /** Widget and status keys owned by atlas. Never collide with other extensions. */
 export const KEY = {
 	aboveEditor: "atlas:above",

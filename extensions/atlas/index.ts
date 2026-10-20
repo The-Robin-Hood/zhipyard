@@ -17,6 +17,7 @@
  */
 
 import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { matchesKey } from "@earendil-works/pi-tui";
 import { ATLAS } from "./config.ts";
 import { refreshContext } from "./context.ts";
 import { applyRecord, athenaRecord, checkUpdate, formatAthenaData, refreshMeta } from "./data.ts";
@@ -24,8 +25,21 @@ import { installAtlas, restoreDefaults } from "./layout.ts";
 import { contextDigest, pickName, userMessageCount } from "./naming.ts";
 import { clearNoticeTimer, atlasNotify } from "./notify.ts";
 import { state } from "./state.ts";
+import {
+	appendThinking,
+	beginThinkingRun,
+	closeThinkingPanel,
+	installThinkingPanel,
+	setThinking,
+	thinkingPanelOpen,
+} from "./thinking.ts";
 
 export default function atlas(pi: ExtensionAPI) {
+	// Keep reasoning out of the transcript while atlas is on; the panel shows it instead.
+	pi.registerMarkdownTransformer((markdown, context) =>
+		context.messageType === "assistant-thinking" && ATLAS.enabled ? "" : markdown,
+	);
+
 	pi.on("session_start", (_event, ctx) => {
 		if (ctx.mode !== "tui") return;
 		state.title = pi.getSessionName() ?? "";
@@ -36,6 +50,7 @@ export default function atlas(pi: ExtensionAPI) {
 		refreshContext(ctx, pi);
 		if (ATLAS.enabled) installAtlas(ctx);
 		else restoreDefaults(ctx);
+		bindThinkingToggle(ctx);
 		void checkUpdate();
 	});
 
@@ -69,6 +84,20 @@ export default function atlas(pi: ExtensionAPI) {
 
 	pi.on("thinking_level_select", (event) => {
 		state.thinking = event.level;
+		state.tui?.requestRender();
+	});
+
+	// The panel mirrors the current run's reasoning: cleared on a new run, kept after.
+	pi.on("agent_start", () => {
+		beginThinkingRun();
+		state.tui?.requestRender();
+	});
+
+	pi.on("message_update", (event) => {
+		const update = event.assistantMessageEvent;
+		if (update.type === "thinking_delta") appendThinking(update.delta);
+		else if (update.type === "thinking_end") setThinking(update.content);
+		else return;
 		state.tui?.requestRender();
 	});
 
@@ -124,7 +153,12 @@ export default function atlas(pi: ExtensionAPI) {
 		state.tui?.requestRender();
 	});
 
-	pi.on("session_shutdown", () => clearNoticeTimer());
+	pi.on("session_shutdown", () => {
+		clearNoticeTimer();
+		unbindThinkingToggle?.();
+		unbindThinkingToggle = undefined;
+		closeThinkingPanel();
+	});
 
 	pi.registerCommand("zeus-rename", {
 		description: "Summarize this session and rename it",
@@ -173,6 +207,20 @@ export default function atlas(pi: ExtensionAPI) {
 				ctx.ui.notify("zeus: off (default layout)", "info");
 			}
 		},
+	});
+}
+
+let unbindThinkingToggle: (() => void) | undefined;
+
+/** Route Ctrl+T to the thinking panel while atlas is on; otherwise leave the key to pi. */
+function bindThinkingToggle(ctx: ExtensionContext): void {
+	unbindThinkingToggle?.();
+	unbindThinkingToggle = ctx.ui.onTerminalInput((data) => {
+		if (!ATLAS.enabled || !matchesKey(data, "ctrl+t")) return undefined;
+		if (thinkingPanelOpen()) closeThinkingPanel();
+		else installThinkingPanel(ctx);
+		state.tui?.requestRender();
+		return { consume: true };
 	});
 }
 
