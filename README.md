@@ -22,6 +22,28 @@ One extension = one job, named after a Greek figure that has it:
 | **atlas**   | The layout — bars, panels, naming, notices. Computes nothing. |
 | **athena**  | The calculator — pricing and every token/cost number. |
 | **hestia**  | The keeper — one session record where everything persists. |
+| **hephaestus** | The forge — spawns workers on a dedicated tmux bus and drives them. |
+
+## The forge
+
+One pi session dispatches, many pi panes work. Every worker lives on the `zeus`
+tmux socket; the dispatcher talks to them over the bus, never by scraping
+screens.
+
+The **model** drives the forge with tools — `forge_dispatch`, `forge_wait`,
+`forge_intervene`, `forge_kill`. Ask it to "spawn a worker and tell me what it
+says" and it does.
+
+The **human** keeps two commands, and one dialog:
+
+| Command | What it does |
+|-------|----------------|
+| `/halt <agent>` | Kill the worker |
+| `/allow <agent> <tool>` | Approve a guarded tool (a blocked worker asks you first) |
+
+When a worker hits a guarded tool, it stops and asks; a dialog pops up in your
+TUI — allow it and the worker resumes, refuse it and it continues without that
+tool.
 
 ## Commands
 
@@ -31,6 +53,7 @@ One extension = one job, named after a Greek figure that has it:
 | `/zeus-rename` | Rename this session from its content |
 | `/zeus-session` | Show usage for the last request |
 |`ctrl + t`| toggles the thinking panel.|
+|`ctrl + f`| toggles the agent roster (Ctrl+E opens the selected agent in a new window).|
 
 ## Install
 
