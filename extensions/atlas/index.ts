@@ -9,6 +9,7 @@
  *   context.ts  context dashboard, rendered inline in the bar's right column
  *   naming.ts   session naming through the namer model
  *   notify.ts   self-clearing pinned notices
+ *   watcher.ts    read-only tmux agent panel (Ctrl+F)
  *   provider.ts upstream provider name for OpenRouter requests
  *   state.ts    shared mutable state
  *
@@ -18,11 +19,12 @@
 
 import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { matchesKey } from "@earendil-works/pi-tui";
-import { ATLAS } from "./config.ts";
+import { WATCHER, ATLAS } from "./config.ts";
 import { refreshContext } from "./context.ts";
 import { applyRecord, athenaRecord, checkUpdate, formatAthenaData, refreshMeta } from "./data.ts";
 import { installAtlas, restoreDefaults } from "./layout.ts";
 import { contextDigest, pickName, userMessageCount } from "./naming.ts";
+import { closeWatcherPanel, watcherKey, watcherPanelOpen, mountWatcherWidget } from "./watcher.ts";
 import { atlasNotify, busyStart, clearBusy, clearNoticeTimer } from "./notify.ts";
 import { state } from "./state.ts";
 import {
@@ -51,6 +53,7 @@ export default function atlas(pi: ExtensionAPI) {
 		if (ATLAS.enabled) installAtlas(ctx);
 		else restoreDefaults(ctx);
 		bindThinkingToggle(ctx);
+		mountWatcherWidget(ctx);
 		void checkUpdate();
 	});
 
@@ -159,6 +162,7 @@ export default function atlas(pi: ExtensionAPI) {
 		unbindThinkingToggle?.();
 		unbindThinkingToggle = undefined;
 		closeThinkingPanel();
+		closeWatcherPanel();
 	});
 
 	pi.registerCommand("zeus-rename", {
@@ -214,15 +218,28 @@ export default function atlas(pi: ExtensionAPI) {
 
 let unbindThinkingToggle: (() => void) | undefined;
 
-/** Route Ctrl+T to the thinking panel while atlas is on; otherwise leave the key to pi. */
 function bindThinkingToggle(ctx: ExtensionContext): void {
 	unbindThinkingToggle?.();
+	const overlayWatcher = (): boolean => WATCHER.placement === "left" && watcherPanelOpen();
+	const remountThinking = (): void => {
+		closeThinkingPanel();
+		installThinkingPanel(ctx);
+	};
 	unbindThinkingToggle = ctx.ui.onTerminalInput((data) => {
-		if (!ATLAS.enabled || !matchesKey(data, "ctrl+t")) return undefined;
-		if (thinkingPanelOpen()) closeThinkingPanel();
-		else installThinkingPanel(ctx);
-		state.tui?.requestRender();
-		return { consume: true };
+		if (!ATLAS.enabled) return undefined;
+		if (matchesKey(data, "ctrl+t")) {
+			if (thinkingPanelOpen()) closeThinkingPanel();
+			else installThinkingPanel(ctx);
+			state.tui?.requestRender();
+			return { consume: true };
+		}
+		const watcherWas = overlayWatcher();
+		if (watcherKey(ctx, data, thinkingPanelOpen())) {
+			// Ctrl+F changed the watcher's presence: thinking's height must follow.
+			if (overlayWatcher() !== watcherWas && thinkingPanelOpen()) remountThinking();
+			return { consume: true };
+		}
+		return undefined;
 	});
 }
 

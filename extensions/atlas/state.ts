@@ -1,3 +1,6 @@
+/** One row of the watcher roster. `running` = the pane's command is not a shell. */
+export type WatcherEntry = { name: string; dead: boolean; running: boolean };
+
 /** One row of the context dashboard. Colors must be theme tokens, not hex. */
 export type ContextCategory = {
 	label: string;
@@ -66,4 +69,21 @@ export const state = {
 	busyTimer: undefined as ReturnType<typeof setInterval> | undefined,
 	/** UI binding that owns the busy widget. */
 	busyUi: undefined as ExtensionContext["ui"] | undefined,
+	/** Watcher panel state (Ctrl+F): mode and its data. */
+	watcher: {
+		/** closed → dashboard (roster) → feed (selected agent's screen). */
+		mode: "closed" as "closed" | "dashboard" | "feed",
+		/** Cursor index into the roster. */
+		selected: 0,
+		roster: [] as WatcherEntry[],
+		/** Selected agent's captured screen (capture-pane tail, ANSI kept). */
+		feed: "",
+		/** Feed scroll: rows back from the newest line, and its current bound. */
+		scroll: 0,
+		maxScroll: 0,
+		bodyRows: 0,
+		visible: false,
+	},
+	/** Timer ticking the watcher refresh while the panel is open. */
+	watcherTimer: undefined as ReturnType<typeof setInterval> | undefined,
 };

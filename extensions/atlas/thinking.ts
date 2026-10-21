@@ -12,7 +12,8 @@
 import type { ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import { matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { BAR_ROWS } from "./brand.ts";
-import { THINKING } from "./config.ts";
+import { WATCHER, THINKING } from "./config.ts";
+import { watcherOverlayRows } from "./watcher.ts";
 import { state } from "./state.ts";
 
 /** Rows the pinned top bar occupies: top border, bar rows, bottom border. */
@@ -38,11 +39,15 @@ function topBorder(theme: Theme, width: number, scroll: number): string {
 
 /**
  * The panel: title border, the tail of the buffered reasoning, bottom border.
- * Fills the height between the top bar and the footer; the newest lines win.
+ * Shares the right column with the watcher panel when that is open: the watcher is
+ * docked above the footer at WATCHER.heightPct of the terminal, so thinking
+ * shrinks by exactly that many rows; alone, thinking fills the column
+ * (newest lines win).
  */
 export function thinkingLines(theme: Theme, width: number): string[] {
 	const termHeight = state.termHeight || 24;
-	const total = Math.max(3, termHeight - TOP_BAR_HEIGHT - THINKING.bottomReserve);
+	const watcherRows = WATCHER.placement === "left" && state.watcher.mode !== "closed" ? watcherOverlayRows() : 0;
+	const total = Math.max(3, termHeight - TOP_BAR_HEIGHT - THINKING.bottomReserve - watcherRows);
 	const bodyRows = total - 2;
 	const inner = Math.max(1, width - 2);
 
@@ -75,7 +80,9 @@ export function thinkingPanelOpen(): boolean {
 let unbindScroll: (() => void) | undefined;
 
 /**
- * Mount the panel as a non-capturing top-right overlay. No-op while already open.
+ * Mount the panel as a non-capturing top-right overlay at `THINKING.width`.
+ * No-op while already open. When the watcher panel opens or closes, index.ts
+ * re-mounts thinking so its height accounts for the docked watcher column.
  *
  * Non-capturing so the editor keeps the keyboard: the panel scrolls through the
  * global input listener below, and the wheel through `handleMouse`.
