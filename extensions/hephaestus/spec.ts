@@ -52,6 +52,13 @@ export const agentModel = (spec: CrewSpec, cliModel?: string): string => {
 /** The `status:` an agent reported in its reply (done | partial | blocked | escalated). */
 export const responseStatus = (reply: string): string => reply.match(/^status:\s*([a-z]+)/m)?.[1] ?? "";
 
+/** A spec by id ("agent.vision"), by path to a .md file, or the default pair. */
+export const resolveSpec = (arg: string | undefined, id: string, file: string): CrewSpec => {
+	if (!arg) return crewSpec(id, file);
+	if (arg.endsWith(".md") || arg.includes("/")) return loadSpec(arg);
+	return crewSpec(arg, file);
+};
+
 // Self-check: both shipped specs parse, and a nested model block resolves.
 if (import.meta.main) {
 	const v = crewSpec("agent.vision", "vision.md");

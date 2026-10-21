@@ -5,6 +5,8 @@
  *   bun run extensions/hephaestus/run.ts "<task>" [--attempts N]
  *                                              [--implement-model M]
  *                                              [--review-model M]
+ *                                              [--implementer <id|file>]
+ *                                              [--reviewer <id|file>]
  *                                              [--resume <run-dir>]
  *
  * Role specs live in crew/*.md (frontmatter carries the model + caps). The
@@ -28,7 +30,7 @@ import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { openNodeJsonlStorage } from "@earendil-works/pi-durable/storage/jsonl/node";
 import { CodingTools } from "@earendil-works/pi-durable/tools";
 
-import { agentModel, crewSpec, responseStatus } from "./spec.ts";
+import { agentModel, resolveSpec, responseStatus } from "./spec.ts";
 
 const cx: Context = BACKGROUND_CONTEXT;
 
@@ -44,7 +46,7 @@ const attempts = Math.max(1, Number(flag("attempts") ?? 1));
 const resumeDir = flag("resume");
 const usage = (): never => {
 	console.error(
-		'usage: bun run extensions/hephaestus/run.ts "<task>" [--attempts N] [--implement-model M] [--review-model M] [--resume <dir>]',
+		'usage: bun run extensions/hephaestus/run.ts "<task>" [--attempts N] [--implement-model M] [--review-model M] [--implementer <id|file>] [--reviewer <id|file>] [--resume <dir>]',
 	);
 	process.exit(2);
 };
@@ -95,8 +97,8 @@ if (!task && !resumeDir) usage();
 const REPO = process.cwd();
 const runDir = resumeDir ? resumeDir : join(REPO, ".factory", "runs", `${new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19)}-${slug(task)}`);
 
-const visionSpec = crewSpec("agent.vision", "vision.md");
-const ultronSpec = crewSpec("agent.ultron", "ultron.md");
+const visionSpec = resolveSpec(flag("implementer"), "agent.vision", "vision.md");
+const ultronSpec = resolveSpec(flag("reviewer"), "agent.ultron", "ultron.md");
 const vision = parseModel(agentModel(visionSpec, flag("implement-model")));
 const reviewer = parseModel(agentModel(ultronSpec, flag("review-model")));
 if (vision.vendor === reviewer.vendor) throw new Error("implementer and reviewer must be different vendors");
