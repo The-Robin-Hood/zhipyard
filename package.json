@@ -15,5 +15,8 @@
     "extensions": ["extensions/*/index.ts"],
     "skills": ["skills/*"],
     "themes": ["themes/*.json"]
+  },
+  "devDependencies": {
+    "@earendil-works/pi-durable": "1.3.0"
   }
 }
