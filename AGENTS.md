@@ -141,10 +141,14 @@ It IS a loaded extension now: `index.ts` picks the session's role from where it
 runs — inside a `zeus`-socket pane = slave (guard + mail reporter); anywhere
 else = dispatcher (`/dispatch`, `/allow`, `/halt` + event waiters).
 
-- `agents/*.md` — one machine-readable spec per worker (vision = implementer,
+- `crew/*.md` — one machine-readable spec per worker (vision = implementer,
   ultron = reviewer). The YAML frontmatter is the contract the runner reads:
-  `model` (implementer and reviewer must be **different vendors**), inputs,
-  outputs, gates, loop caps. The markdown body is the prompt.
+  `id` (the spec key, e.g. `agent.vision`), `model.primary` (implementer and
+  reviewer must be **different vendors**), `tier`, `reports_to`, `tools`,
+  `permissions`. The markdown body is the prompt. `spec.ts` is the only reader
+  (`bun run extensions/hephaestus/spec.ts` self-checks it). A reviewer's reply
+  must carry `verdict: approve|reject`; a `status: blocked|escalated` reply
+  stops the loop instead of retrying.
 - `run.ts` — `bun run extensions/hephaestus/run.ts "<task>" [--attempts N] [--implement-model M] [--review-model M] [--resume <dir>]`.
   Clean-tree guard → implement (tools from the pi-durable registry) → `git diff HEAD` → review (no tools, diff-only)
   → verdict gate. Crucially NOT `pi -p` subprocesses: the state machine is durable — transcripts, tool calls and

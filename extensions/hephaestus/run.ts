@@ -7,7 +7,7 @@
  *                                              [--review-model M]
  *                                              [--resume <run-dir>]
  *
- * Role specs live in agents/*.md (frontmatter carries the model + caps). The
+ * Role specs live in crew/*.md (frontmatter carries the model + caps). The
  * attempt state machine is durable: transcripts, tools, and verdicts live in
  * the run dir under pi-durable's storage, and every submit uses a stable
  * requestId (impl-N / review-N), so a killed process resumes exactly where it
@@ -27,6 +27,8 @@ import { createRegistry, Harness } from "@earendil-works/pi-durable";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { openNodeJsonlStorage } from "@earendil-works/pi-durable/storage/jsonl/node";
 import { CodingTools } from "@earendil-works/pi-durable/tools";
+
+import { agentModel, crewSpec, responseStatus } from "./spec.ts";
 
 const cx: Context = BACKGROUND_CONTEXT;
 
@@ -48,15 +50,6 @@ const usage = (): never => {
 };
 
 // ── helpers ──
-
-/** `model:` from an agent spec's frontmatter, or a CLI override. */
-function agentModel(specPath: string, cliModel?: string): string {
-	if (cliModel) return cliModel;
-	const head = readFileSync(specPath, "utf-8").split("---")[1] ?? "";
-	const line = head.split("\n").find((l) => l.startsWith("model:"));
-	if (!line) throw new Error(`no "model:" in ${specPath}`);
-	return line.slice(6).trim();
-}
 
 /** Split "provider/rest/of/id" — openrouter ids carry slashes themselves. */
 const parseModel = (m: string): { provider: string; modelId: string; vendor: string } => {
@@ -102,14 +95,14 @@ if (!task && !resumeDir) usage();
 const REPO = process.cwd();
 const runDir = resumeDir ? resumeDir : join(REPO, ".factory", "runs", `${new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19)}-${slug(task)}`);
 
-const visionSpec = join(import.meta.dir, "agents", "vision.md");
-const ultronSpec = join(import.meta.dir, "agents", "ultron.md");
+const visionSpec = crewSpec("agent.vision", "vision.md");
+const ultronSpec = crewSpec("agent.ultron", "ultron.md");
 const vision = parseModel(agentModel(visionSpec, flag("implement-model")));
 const reviewer = parseModel(agentModel(ultronSpec, flag("review-model")));
 if (vision.vendor === reviewer.vendor) throw new Error("implementer and reviewer must be different vendors");
 
-const visionBody = readFileSync(visionSpec, "utf-8").split(/^---$/m).slice(2).join("---").trim();
-const reviewerBody = readFileSync(ultronSpec, "utf-8").split(/^---$/m).slice(2).join("---").trim();
+const visionBody = visionSpec.body;
+const reviewerBody = ultronSpec.body;
 
 if (!resumeDir) {
 	if (git(["rev-parse", "--is-inside-work-tree"]).stderr.trim()) throw new Error("not a git repository");
@@ -119,7 +112,7 @@ if (!resumeDir) {
 	mkdirSync(runDir, { recursive: true });
 	writeFileSync(
 		join(runDir, "spec.yaml"),
-		`task: ${JSON.stringify(task)}\ncreated: ${new Date().toISOString()}\nimplementer: ${vision.provider}/${vision.modelId}\nreviewer: ${reviewer.provider}/${reviewer.modelId}\nattempts_max: ${attempts}\nengine: pi-durable\n`,
+		`task: ${JSON.stringify(task)}\ncreated: ${new Date().toISOString()}\nimplementer: ${vision.provider}/${vision.modelId}\nreviewer: ${reviewer.provider}/${reviewer.modelId}\nimplementer_id: ${visionSpec.id}\nreviewer_id: ${ultronSpec.id}\nattempts_max: ${attempts}\nengine: pi-durable\n`,
 	);
 }
 console.log(`forge run: ${runDir}`);
@@ -218,9 +211,17 @@ for (let attempt = 1; attempt <= attempts; attempt++) {
 
 	// 3. verdict gate
 	const reviewText = readFileSync(reviewPath, "utf-8");
+	// A blocked or escalated review stops the loop — retrying costs money and the human owns the call.
+	const reviewStatus = responseStatus(reviewText);
+	if (reviewStatus === "blocked" || reviewStatus === "escalated") {
+		status = reviewStatus;
+		break;
+	}
 	const verdict = verdictOf(reviewText);
 	if (!verdict) {
-		console.error(`reviewer output not parseable:\n${reviewText.slice(0, 400)}`);
+		console.error(
+			`reviewer output not parseable (expected "verdict: approve" or "verdict: reject"):\n${reviewText.slice(0, 400)}`,
+		);
 		status = "unparseable-review";
 		break;
 	}
