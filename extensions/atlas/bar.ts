@@ -15,7 +15,6 @@ function barLines(theme: Theme, width: number): string[] {
 	const rightW = RIGHT_WIDTH; // reserved always, so the middle never shifts
 	const leftW = Math.max(0, width - logoW - rightW - 2);
 
-	// Local aliases keep the render body identical to the single-file version.
 	const latestVersion = state.latestVersion;
 	const skillsCount = state.skills;
 	const extensionCount = state.extensions;
@@ -68,10 +67,8 @@ export function topBarLines(theme: Theme, width: number): string[] {
 export const TOP_BAR_ROWS = BAR_ROWS + 1;
 
 /**
- * Reserve the bar's height as the document's first element.
- *
- * Pi has no top inset for overlays, so the transcript's first rows sit under the
- * bar. Replacing the header slot with a spacer pushes real content below it.
+ * Reserve the bar's height as the document's first element: pi has no top
+ * inset for overlays, so the transcript's first rows would sit under the bar.
  */
 export function installBarSpacer(ctx: ExtensionContext): void {
 	ctx.ui.setHeader((_tui, _theme) => ({
@@ -83,11 +80,8 @@ export function installBarSpacer(ctx: ExtensionContext): void {
 let headerClose: (() => void) | undefined;
 
 /**
- * Pin the bar to the top of the terminal.
- *
- * Pi has no pinned top slot: row 0 belongs to the scroll view. So the bar is a
- * non-capturing overlay. It draws over the top bar rows of the transcript and
- * keeps keyboard focus on the editor.
+ * Pin the bar to the top: pi has no pinned top slot, so the bar is a
+ * non-capturing overlay over the transcript's top rows.
  */
 export function installTopBar(ctx: ExtensionContext): void {
 	void ctx.ui

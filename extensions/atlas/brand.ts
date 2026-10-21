@@ -3,7 +3,7 @@ import type { Theme } from "@earendil-works/pi-coding-agent";
 
 /**
  * The logo. The block body is accent; the two glyphs keep their own colours.
- * Each line is coloured on its own, because pi resets styling after every line.
+ * Each line is coloured on its own because pi resets styling after every line.
  */
 export function LOGO(theme: Theme): string[] {
 	const body = (line: string) => theme.fg("accent", line);

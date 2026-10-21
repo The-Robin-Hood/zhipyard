@@ -1,17 +1,8 @@
 /**
  * Context-window dashboard, rendered inline in the bar's right column.
- *
- * The full `/context` overlay was too large for the header (~68 cols x 8 rows),
- * so it is compacted to one row per category:
- *
- *   ██░░░░ Sys      12k   1.2%
- *   █░░░░░ Tools     8k   0.8%
- *   ░░░░░░ Call      0k   0.0%
- *   █░░░░░ Msgs     14k   1.4%
- *   ██████ Free    980k  98.0%
- *
- * The breakdown is computed only when context changes (see `refreshContext`),
- * never on the render path.
+ * The full `/context` overlay was too large for the header, so it is compacted
+ * to one row per category (Sys/Tools/Call/Msgs/Free). The breakdown is computed
+ * on change (see `refreshContext`), never on the render path.
  */
 import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";

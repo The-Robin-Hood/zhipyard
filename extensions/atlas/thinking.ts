@@ -1,13 +1,8 @@
 /**
  * thinking — routes the model's reasoning into a right-hand overlay panel.
- *
  * Atlas suppresses the transcript copy while it is on (see index.ts), so the
- * reasoning lives in exactly one place. The panel is hidden by default and
- * toggled with Ctrl+T; it fills the column between the top bar and the footer,
- * and stays hidden on terminals narrower than `THINKING.minTermWidth`.
- *
- * It follows the newest line while streaming; paging up (or the mouse wheel)
- * scrolls back through everything the run has produced.
+ * reasoning lives in one place. Hidden by default (Ctrl+T), hidden below
+ * `THINKING.minTermWidth`; follows the newest line, pages back on wheel/page keys.
  */
 import type { ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import { matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
@@ -39,10 +34,9 @@ function topBorder(theme: Theme, width: number, scroll: number): string {
 
 /**
  * The panel: title border, the tail of the buffered reasoning, bottom border.
- * Shares the right column with the watcher panel when that is open: the watcher is
- * docked above the footer at WATCHER.heightPct of the terminal, so thinking
- * shrinks by exactly that many rows; alone, thinking fills the column
- * (newest lines win).
+ * Shares the right column with the watcher panel: the watcher is docked above
+ * the footer at WATCHER.heightPct of the terminal, so thinking shrinks by
+ * exactly that many rows; alone, thinking fills the column (newest lines win).
  */
 export function thinkingLines(theme: Theme, width: number): string[] {
 	const termHeight = state.termHeight || 24;
@@ -81,11 +75,10 @@ let unbindScroll: (() => void) | undefined;
 
 /**
  * Mount the panel as a non-capturing top-right overlay at `THINKING.width`.
- * No-op while already open. When the watcher panel opens or closes, index.ts
- * re-mounts thinking so its height accounts for the docked watcher column.
- *
- * Non-capturing so the editor keeps the keyboard: the panel scrolls through the
- * global input listener below, and the wheel through `handleMouse`.
+ * No-op while open. index.ts re-mounts thinking when the watcher opens or
+ * closes, so its height accounts for the docked watcher column. Non-capturing
+ * so the editor keeps the keyboard: scrolling goes through the global input
+ * listener below, the wheel through `handleMouse`.
  */
 export function installThinkingPanel(ctx: ExtensionContext): void {
 	if (closePanel) return;
@@ -94,8 +87,8 @@ export function installThinkingPanel(ctx: ExtensionContext): void {
 		state.tui?.requestRender();
 	};
 	const scrollBy = (lines: number): void => scrollTo(state.thinkingScroll + lines);
-	// Runs before the focused component. Only page keys are taken; typing and the
-	// editor's own up/down/home/end keep working.
+	// Runs before the focused component; only page keys are taken, so typing and
+	// the editor's own up/down/home/end keep working.
 	unbindScroll = ctx.ui.onTerminalInput((data) => {
 		if (!state.thinkingVisible) return undefined;
 		const page = Math.max(1, state.thinkingBodyRows - 1);

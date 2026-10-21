@@ -5,7 +5,7 @@ import { state } from "./state.ts";
 
 /**
  * Show a short message in a pinned row for `durationMs`, then remove it.
- * This replaces `ctx.ui.notify`, which always writes into the transcript.
+ * Replaces `ctx.ui.notify`, which always writes into the transcript.
  */
 export function atlasNotify(
 	ctx: ExtensionContext,
@@ -21,7 +21,7 @@ export function atlasNotify(
 		try {
 			ui.setWidget(KEY.notice, undefined);
 		} catch {
-			// Context went stale (session replaced); the new session has no widget to clear.
+			// stale context (session replaced); the new session has no widget to clear
 		}
 	}, durationMs);
 }
@@ -83,7 +83,7 @@ export function clearBusy(): void {
 	try {
 		state.busyUi?.setWidget(KEY.busy, undefined);
 	} catch {
-		// Context went stale; the new session has no widget to clear.
+		// stale context; the new session has no widget to clear
 	}
 	state.busyUi = undefined;
 }

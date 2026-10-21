@@ -1,12 +1,12 @@
 /** Switches, keys, and tunables. Nothing here renders or calls the API. */
 
-/** Every visual slot atlas can own. */
+/** Slots atlas can own. */
 export type Slot = "header" | "aboveEditor" | "belowEditor" | "editor" | "footer" | "status";
 
 /** Master switch plus one switch per slot. */
 export const ATLAS: { enabled: boolean } & Record<Slot, boolean> = {
 	enabled: true,
-	header: true, // the bar: a non-capturing overlay pinned to the top of the terminal
+	header: true, // the bar: a non-capturing overlay pinned to the top
 	aboveEditor: false,
 	belowEditor: false,
 	editor: false,
@@ -32,16 +32,16 @@ export const WATCHER: {
 	enabled: boolean;
 	/** Dedicated tmux socket — every session on it belongs to the watcher. */
 	socket: string;
-	/** "left" = non-capturing overlay; "below" = widget under the editor. */
+	/** "left" = non-capturing overlay (geometry mirrors thinking: full width
+	 *  alone, 50% when split); "below" = widget under the editor. */
 	placement: "left" | "below";
-	/* Overlay geometry mirrors thinking: THINKING.width alone, 50% of a split with it. */
 	/** Column cap and height for the below-editor widget. */
 	maxCols: number;
 	belowRows: number;
-	/** Percent of the terminal height: feed fills it, dashboard caps at it, and
-	 *  thinking reserves exactly this much of the column whenever the watcher shows. */
+	/** % of terminal height: feed fills it, dashboard caps at it, thinking reserves
+	 *  exactly this much of the column whenever the watcher shows. */
 	heightPct: number;
-	/** Refresh cadence for roster/feed while the panel is open; no timer when closed. */
+	/** Refresh cadence for roster/feed while open; no timer when closed. */
 	pollMs: number;
 	/** capture-pane history depth per agent feed. */
 	feedLines: number;
@@ -69,7 +69,7 @@ export const KEY = {
 	watcher: "atlas:watcher",
 } as const;
 
-/** Custom notification. The position is not decided yet: change `position` only. */
+/** Notice position is undecided: change `position` only. */
 export const NOTIFY = {
 	position: "aboveEditor" as "aboveEditor" | "belowEditor",
 	durationMs: 3000,

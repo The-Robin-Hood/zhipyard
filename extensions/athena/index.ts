@@ -4,14 +4,13 @@
  * other daemon asks instead of computing.
  *
  *   athena:bill { usage?, model }   price + bill this request, persist via
- *                                   hestia under the `athena` section; when
- *                                   upstream rates are still unknown the
- *                                   catalog rates are used and refined once
- *                                   the OpenRouter endpoint fetch lands.
- *   provider_stream_event           captures the routed upstream host herself.
- *   (totals come from a full history scan at bill time; no seeding needed.)
+ *                                   hestia under the `athena` section; unknown
+ *                                   upstream rates fall back to catalog rates
+ *                                   and are refined once the endpoint fetch lands.
+ *   provider_stream_event           captures the routed upstream host.
  *
- * No per-request fetching: endpoint lists are cached per model per session.
+ * Totals come from a full history scan at bill time; endpoint lists are cached
+ * per model per session, so no per-request fetching.
  */
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";

@@ -1,20 +1,7 @@
 /**
- * atlas — screen layout for the pi TUI. Wiring only; one file per concern:
- *
- *   config.ts   switches, keys, and tunables
- *   brand.ts    logo and bar dimensions
- *   bar.ts      bar rendering, and pinning it to the top of the terminal
- *   layout.ts   the remaining slots, plus install/restore
- *   data.ts     skill and extension counts, and the pi update check
- *   context.ts  context dashboard, rendered inline in the bar's right column
- *   naming.ts   session naming through the namer model
- *   notify.ts   self-clearing pinned notices
- *   watcher.ts    read-only tmux agent panel (Ctrl+F)
- *   provider.ts upstream provider name for OpenRouter requests
- *   state.ts    shared mutable state
- *
- * The bar is pinned with a non-capturing overlay, because pi's own `header`
- * slot lives inside the scroll view and cannot be pinned. Toggle with `/zeus`.
+ * atlas — screen layout for the pi TUI. Wiring only; one file per concern
+ * (see AGENTS.md for the map). The bar is pinned with a non-capturing overlay
+ * because pi's `header` slot lives inside the scroll view. Toggle with `/zeus`.
  */
 
 import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -37,7 +24,7 @@ import {
 } from "./thinking.ts";
 
 export default function atlas(pi: ExtensionAPI) {
-	// Keep reasoning out of the transcript while atlas is on; the panel shows it instead.
+	// hide reasoning in the transcript; the panel shows it instead
 	pi.registerMarkdownTransformer((markdown, context) =>
 		context.messageType === "assistant-thinking" && ATLAS.enabled ? "" : markdown,
 	);
@@ -57,14 +44,14 @@ export default function atlas(pi: ExtensionAPI) {
 		void checkUpdate();
 	});
 
-	// Athena seeds the bar from the persisted record once hestia has rebuilt.
+	// athena seeded the persisted record
 	pi.events.on("hestia:restored", () => {
 		const record = athenaRecord(pi);
 		if (record) applyRecord(record);
 		state.tui?.requestRender();
 	});
 
-	// Athena refined a record (upstream rates landed) or rewrote it.
+	// athena refined (upstream rates landed) or rewrote the record
 	pi.events.on("hestia:changed", (event) => {
 		if ((event as { daemon?: string }).daemon !== "athena") return;
 		const record = athenaRecord(pi);
@@ -77,8 +64,8 @@ export default function atlas(pi: ExtensionAPI) {
 		state.tui?.requestRender();
 	});
 
-	// The bottom bar mirrors the current model and thinking level. A real switch
-	// drops the billed rates so the new model's catalog rates show until athena bills.
+	// a real model switch drops the billed rates; the new model's catalog rates
+	// show until athena bills again
 	pi.on("model_select", (event) => {
 		setModel(event.model);
 		if (event.source !== "restore") state.pricing = undefined;
@@ -90,7 +77,7 @@ export default function atlas(pi: ExtensionAPI) {
 		state.tui?.requestRender();
 	});
 
-	// The panel mirrors the current run's reasoning: cleared on a new run, kept after.
+	// panel mirrors the current run: cleared on a new run, kept after
 	pi.on("agent_start", () => {
 		beginThinkingRun();
 		state.tui?.requestRender();
@@ -104,7 +91,7 @@ export default function atlas(pi: ExtensionAPI) {
 		state.tui?.requestRender();
 	});
 
-	// Name the session once, on the first user request only.
+	// name the session once, on the first user request
 	pi.on("input", (event, ctx) => {
 		const text = event.text?.trim();
 		if (!text || text.startsWith("/")) return;
@@ -126,9 +113,8 @@ export default function atlas(pi: ExtensionAPI) {
 	});
 
 	pi.on("message_end", (event, ctx) => {
-		// Bill in every mode, on billed messages only: athena scans the session
-		// history (which excludes the message still landing) and adds this
-		// request's usage to the totals.
+		// bill in every mode: athena scans history (which excludes the message
+		// still landing) and adds this request's usage to the totals
 		const usage = "usage" in event.message ? event.message.usage : undefined;
 		if (usage) {
 			pi.events.emit("athena:bill", {
@@ -144,7 +130,7 @@ export default function atlas(pi: ExtensionAPI) {
 	});
 
 	pi.on("session_compact", (_event, ctx) => {
-		// No request usage; athena just rescans history so the totals include it.
+		// no request usage; athena rescans history so the totals include it
 		pi.events.emit("athena:bill", {
 			usage: undefined,
 			model: ctx.model ? { id: ctx.model.id, provider: ctx.model.provider, cost: ctx.model.cost } : undefined,
@@ -235,7 +221,7 @@ function bindThinkingToggle(ctx: ExtensionContext): void {
 		}
 		const watcherWas = overlayWatcher();
 		if (watcherKey(ctx, data, thinkingPanelOpen())) {
-			// Ctrl+F changed the watcher's presence: thinking's height must follow.
+			// watcher presence changed: thinking's height must follow
 			if (overlayWatcher() !== watcherWas && thinkingPanelOpen()) remountThinking();
 			return { consume: true };
 		}
@@ -243,7 +229,7 @@ function bindThinkingToggle(ctx: ExtensionContext): void {
 	});
 }
 
-/** Record the model shown on the bottom bar, with its catalog rates as the pre-bill fallback. */
+/** Model for the bottom bar; catalog rates are the pre-bill fallback. */
 function setModel(model: ExtensionContext["model"]): void {
 	if (!model) {
 		state.model = undefined;

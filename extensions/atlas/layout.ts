@@ -40,11 +40,8 @@ const rightAlign = (s: string | undefined, w: number): string => {
 	return pad > 0 ? " ".repeat(pad) + text : text;
 };
 
-/**
- * One-line bottom bar: cwd, model, thinking level, and per-M rates.
- * Rates are athena's chosen-upstream rates when billed; the model's catalog rates fill in before that.
- */
-
+/** One-line bottom bar: cwd, model, thinking level, and per-M rates (athena's
+ *  chosen-upstream rates when billed, the model's catalog rates before that). */
 function footerLine(theme: Theme, width: number): string[] {
 	const cwd = state.cwd
 		? theme.fg("accent", shortenCwd(state.cwd))
@@ -91,10 +88,9 @@ function statusText(): string | undefined {
 }
 
 /**
- * Slot: editor (the input box).
- * Not overridden on purpose: a replacement editor must extend `CustomEditor` from
- * `@earendil-works/pi-coding-agent` and forward unhandled keys to `super.handleInput`,
- * otherwise app keybindings (escape, ctrl+d, model switch) stop working.
+ * Slot: editor (the input box). Not overridden on purpose: a replacement
+ * editor must extend `CustomEditor` and forward unhandled keys to
+ * `super.handleInput`, or app keybindings (escape, ctrl+d, model switch) break.
  */
 function installEditor(ctx: ExtensionContext): void {
 	if (ATLAS.editor) ctx.ui.setEditorComponent(undefined); // replace with a CustomEditor subclass

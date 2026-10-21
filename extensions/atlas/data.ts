@@ -1,7 +1,7 @@
 /**
  * Display data for the bar. Atlas computes nothing here: usage, pricing and
- * cost live in athena, persisted by hestia; atlas reads the `athena` section
- * of `zeus-data` and copies it into its render state.
+ * cost live in athena, persisted by hestia; atlas copies athena's `zeus-data`
+ * section into its render state.
  */
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";

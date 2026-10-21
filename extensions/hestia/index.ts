@@ -1,15 +1,12 @@
 /**
- * hestia — keeper of the factory's durable state. Everything persists under
- * the single `zeus-data` session entry as one merged record: each daemon
- * contributes its own section (named after itself), hestia owns the merge,
- * the append, and the rebuild. Daemons own their section's shape; hestia
- * stores sections opaquely.
+ * hestia — keeper of the factory's durable state. Everything persists under the
+ * single `zeus-data` session entry as one merged record: each daemon contributes
+ * its own section (named after itself), hestia owns the merge, the append and
+ * the rebuild. Daemons own their section's shape; hestia stores it opaquely.
  *
  * The bus is synchronous, so these events act as calls:
- *
  *   hestia:read     { daemon, cb }    cb(that daemon's section, or undefined)
- *   hestia:write    { daemon, data }  merge + append the full zeus-data record,
- *                                     broadcast hestia:changed
+ *   hestia:write    { daemon, data }  merge + append the record, broadcast changed
  *   hestia:changed  { daemon, data }  after every write
  *   hestia:restored { daemons }       after the session_start rebuild
  */

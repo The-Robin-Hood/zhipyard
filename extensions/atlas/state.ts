@@ -16,27 +16,25 @@ import type { TUI } from "@earendil-works/pi-tui";
 export const state = {
 	/** TUI of the mounted bar, used to request a re-render. */
 	tui: undefined as TUI | undefined,
-	/** Session name, or "" when unnamed. */
 	title: "",
-	/** Bottom bar: current working directory. */
 	cwd: "",
-	/** Bottom bar: the current model's name, base provider, and catalog per-M rates. */
+	/** Bottom bar: model name, base provider, catalog per-M rates. */
 	model: undefined as
 		| { name: string; provider: string; rates: { input: number; output: number; cache: number } }
 		| undefined,
-	/** Bottom bar: current thinking level. */
+	/** Bottom bar: thinking level. */
 	thinking: undefined as string | undefined,
 	/** Thinking overlay: buffered reasoning for the current run. */
 	thinkingText: "",
-	/** Thinking overlay: last known terminal height, used to size the panel. */
+	/** Thinking overlay: last known terminal height (sizes the panel). */
 	termHeight: 0,
-	/** Thinking overlay: whether the panel is currently drawn (false on narrow terminals). */
+	/** Thinking overlay: panel currently drawn (false on narrow terminals). */
 	thinkingVisible: false,
-	/** Thinking overlay: rows scrolled back from the newest line; 0 follows the tail. */
+	/** Thinking overlay: rows scrolled back; 0 follows the tail. */
 	thinkingScroll: 0,
-	/** Thinking overlay: largest useful `thinkingScroll`, refreshed on each render. */
+	/** Thinking overlay: scroll bound, refreshed on each render. */
 	thinkingMaxScroll: 0,
-	/** Thinking overlay: body height of the last render, used as the page step. */
+	/** Thinking overlay: body height of the last render (the page step). */
 	thinkingBodyRows: 0,
 	/** Loaded skill count (matches pi's startup listing). */
 	skills: 0,
@@ -44,7 +42,7 @@ export const state = {
 	extensions: 0,
 	/** Newer pi version from npm, when one exists. */
 	latestVersion: undefined as string | undefined,
-	/** Upstream provider that served the latest OpenRouter request, when known. */
+	/** Upstream provider of the latest OpenRouter request, when known. */
 	provider: undefined as string | undefined,
 	/** Cached context breakdown, refreshed after each message. */
 	context: undefined as
@@ -57,7 +55,7 @@ export const state = {
 		| undefined,
 	/** Cumulative session usage from the current branch. */
 	stats: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 },
-	/** Per-M input/output rates of the provider serving the current model, when known. */
+	/** Per-M rates of the provider serving the current model, when known. */
 	pricing: undefined as { input: number; output: number; cache:number,label: string } | undefined,
 	/** Last persisted per-request record, restored from the session on resume/reload. */
 	last: undefined as BillRecord | undefined,
@@ -73,12 +71,11 @@ export const state = {
 	watcher: {
 		/** closed → dashboard (roster) → feed (selected agent's screen). */
 		mode: "closed" as "closed" | "dashboard" | "feed",
-		/** Cursor index into the roster. */
 		selected: 0,
 		roster: [] as WatcherEntry[],
 		/** Selected agent's captured screen (capture-pane tail, ANSI kept). */
 		feed: "",
-		/** Feed scroll: rows back from the newest line, and its current bound. */
+		/** Feed scroll: rows back from the newest line, and its bound. */
 		scroll: 0,
 		maxScroll: 0,
 		bodyRows: 0,

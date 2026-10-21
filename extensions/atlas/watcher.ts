@@ -1,28 +1,19 @@
 /**
- * The watcher panel: a read-only view of the tmux agent watcher, toggled with Ctrl+F (WATCHER.placement:
- * left overlay or a below-editor widget).
- *
- * Atlas never mutates the watcher: it only looks. Every session on the dedicated
+ * The watcher panel: a read-only view of the tmux agent watcher, toggled with
+ * Ctrl+F (WATCHER.placement: left overlay or a below-editor widget). Atlas
+ * never mutates the watcher: it only looks. Every session on the dedicated
  * `tmux -L <socket>` socket belongs to the watcher, so the roster is one
  * `list-panes` call, and the selected agent's screen is a `capture-pane` tail
  * drawn with the same wrap-and-follow logic as the thinking panel.
  *
- * Geometry mirrors the thinking panel and shares the right column with it:
- * the watcher is docked above the footer at WATCHER.heightPct of the terminal —
- * alone or stacked under thinking, which shrinks by exactly `watcherOverlayRows()`
- * (index.ts re-mounts thinking when the watcher opens or closes). Stacked, the
+ * Geometry mirrors the thinking panel and shares the right column with it: the
+ * watcher is docked above the footer at WATCHER.heightPct — alone or stacked
+ * under thinking, which shrinks by exactly `watcherOverlayRows()`. Stacked, the
  * panel always renders exactly that height (dashboard rows pad out), because
  * overlay margins are static per mount.
  *
- * Keys (only while the panel is open — see index.ts's global listener):
- *   Ctrl+F  rotation: closed → roster → feed → closed
- *   Ctrl+J/K  cursor down/up, or channel-surf feeds
- *   Ctrl+E  roster ⇄ feed
- *   PageUp/Down, Ctrl+Home/End, wheel  scroll the active feed
- *
- * Ctrl, not Alt: pi reserves several alt combos (alt+enter/q/up/v) and terminal
- * menus steal more. The ctrl letters here are unclaimed by pi's keybindings
- * (ctrl+c d z s p l o t n g x v r are taken).
+ * Keys: see AGENTS.md. Ctrl, not Alt: pi reserves several alt combos and
+ * terminal menus steal more.
  */
 import type { ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import { matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
@@ -95,8 +86,7 @@ function clamp(): void {
 
 /** Dashboard body: cursor, life-dot, session name, right-aligned status. */
 function dashboardBody(theme: Theme, inner: number): string[] {
-	// The panel only opens when at least one live agent exists; the roster may
-	// still contain dead panes (kept for inspection until refresh closes them out).
+	// dead panes stay in the roster until the next refresh drops them
 	return state.watcher.roster.map((r, i) => {
 		const sel = i === state.watcher.selected;
 		const prefix = sel ? theme.fg("accent", "›") : " ";
@@ -148,7 +138,7 @@ export function watcherOverlayRows(): number {
 	return Math.max(3, Math.floor(((state.termHeight || 24) * WATCHER.heightPct) / 100));
 }
 
-// ── data refresh ────────────────────────────────────────────────────────────
+// ── data refresh ──
 
 /** One refresh at a time; skip a tick if tmux hasn't answered the last one. */
 let refreshing = false;
@@ -186,7 +176,7 @@ function stopTimer(): void {
 	state.watcherTimer = undefined;
 }
 
-// ── the panel boundary: mode, overlay, widget ───────────────────────────────
+// ── the panel boundary: mode, overlay, widget ──
 
 let closeOverlay: (() => void) | undefined;
 
@@ -283,10 +273,10 @@ export function closeWatcherPanel(): void {
 	watcherCtx = undefined;
 }
 
-// ── keys (routed from index.ts's global listener) ───────────────────────────
+// ── keys (routed from index.ts's global listener) ──
 
 /**
- * Consume watcher keys. Ctrl-free Alt combos only, so the editor keeps every
+ * Consume watcher keys. Alt combos are left alone so the editor keeps every
  * text key; page keys are claimed only while a feed is shown.
  * `thinkingOpen` (from index.ts) decides the panel's split geometry.
  * Returns true when the key was eaten.
