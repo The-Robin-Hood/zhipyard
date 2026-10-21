@@ -5,3 +5,4 @@ models-store.json
 sessions/
 crashes.json
 log.txt
+.factory/
