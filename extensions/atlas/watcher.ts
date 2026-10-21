@@ -1,27 +1,31 @@
 /**
- * The watcher panel: a read-only view of the tmux agent watcher, toggled with
- * Ctrl+F (WATCHER.placement: left overlay or a below-editor widget). Atlas
- * never mutates the watcher: it only looks. Every session on the dedicated
- * `tmux -L <socket>` socket belongs to the watcher, so the roster is one
- * `list-panes` call, and the selected agent's screen is a `capture-pane` tail
- * drawn with the same wrap-and-follow logic as the thinking panel.
+ * The watcher panel: the roster of the tmux sessions on the watcher socket,
+ * toggled with Ctrl+F. Every session on the dedicated `tmux -L <socket>` socket
+ * belongs to the watcher, so the roster is one `list-panes` call.
+ *
+ * Atlas never scrapes a pane's screen. The master's view of a worker is either
+ * the wire (hephaestus's mail) or the live pane itself: Ctrl+E opens the
+ * selected session in a new window of the user's own tmux, attached to the bus.
+ * shortcut: no screen scraping, so the roster carries no transcript; upgrade
+ * to a mail-backed preview if the roster ever needs to show what a worker said.
  *
  * Geometry mirrors the thinking panel and shares the right column with it: the
  * watcher is docked above the footer at WATCHER.heightPct — alone or stacked
  * under thinking, which shrinks by exactly `watcherOverlayRows()`. Stacked, the
- * panel always renders exactly that height (dashboard rows pad out), because
+ * panel always renders exactly that height (roster rows pad out), because
  * overlay margins are static per mount.
  *
- * Keys: see AGENTS.md. Ctrl, not Alt: pi reserves several alt combos and
- * terminal menus steal more.
+ * Keys: Ctrl+F toggles the roster, Ctrl+E opens the selected session in a new
+ * window, Ctrl+J/K move the cursor. Ctrl, not Alt: pi reserves several alt
+ * combos and terminal menus steal more.
  */
 import type { ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
-import { matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
-import { execFile, spawnSync } from "node:child_process";
+import { matchesKey, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { BAR_ROWS } from "./brand.ts";
 import { WATCHER, KEY, THINKING } from "./config.ts";
 import { atlasNotify } from "./notify.ts";
 import { state, type WatcherEntry } from "./state.ts";
+import * as bus from "../hephaestus/bus.ts";
 
 /** Rows the pinned top bar occupies: top border, bar rows, bottom border. */
 const TOP_BAR_HEIGHT = BAR_ROWS + 2;
@@ -34,41 +38,33 @@ const frame = (theme: Theme, content: string, width: number): string => {
 	return theme.fg("border", "│") + padTo(content, inner) + theme.fg("border", "│");
 };
 
-/** Top border carrying a title (and how far back the feed is scrolled). */
+/** Top border carrying a title. */
 const topBorder = (theme: Theme, width: number, title: string): string => {
-	const line = theme.fg("border", "╭") + theme.fg("muted", title) + theme.fg("border", "─".repeat(Math.max(0, width - title.length - 2)) + "╮");
+	const line =
+		theme.fg("border", "╭") + theme.fg("muted", title) + theme.fg("border", "─".repeat(Math.max(0, width - title.length - 2)) + "╮");
 	return truncateToWidth(line, width);
 };
 
-const WATCHER_FMT = "#{session_name}\t#{pane_dead}\t#{pane_current_command}";
-
-function tmux(args: string[]): string {
-	const out = spawnSync("tmux", ["-L", WATCHER.socket, ...args], { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 });
-	return out.status === 0 ? out.stdout : "";
-}
-
-/** Non-blocking tmux call — the 750ms refresh tick must never stall the input loop. */
-function tmuxAsync(args: string[], done: (out: string) => void): void {
-	execFile("tmux", ["-L", WATCHER.socket, ...args], { encoding: "utf8", maxBuffer: 8 * 1024 * 1024 }, (err, stdout) => done(err ? "" : stdout));
-}
+/** Bottom border, optionally carrying a key hint. */
+const bottomBorder = (theme: Theme, width: number, hint: string): string => {
+	const label = hint ? ` ${hint} ` : "";
+	const fill = Math.max(0, width - 2 - label.length);
+	return truncateToWidth(theme.fg("border", "╰") + theme.fg("muted", label) + theme.fg("border", "─".repeat(fill) + "╯"), width);
+};
 
 /** Wire format → roster rows, sorted. */
-function parseWatcher(raw: string): WatcherEntry[] {
+function parseWatcher(panes: bus.Pane[]): WatcherEntry[] {
 	const rows: WatcherEntry[] = [];
-	const seen = new Set<string>();
-	for (const line of raw.split("\n")) {
-		const [name, dead, cmd] = line.split("\t");
-		if (!name || seen.has(name)) continue;
-		seen.add(name);
-		const shell = !cmd || ["bash", "sh", "zsh", "fish", "tmux", "login", "su"].includes(cmd);
-		rows.push({ name, dead: dead === "1", running: !shell });
+	for (const p of panes) {
+		const shell = !p.command || ["bash", "sh", "zsh", "fish", "tmux", "login", "su"].includes(p.command);
+		rows.push({ name: p.session, dead: p.dead, running: !shell });
 	}
 	return rows.sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /** The watcher roster: every session on the watcher socket, one row per session. */
 function listWatcher(): WatcherEntry[] {
-	return parseWatcher(tmux(["list-panes", "-a", "-F", WATCHER_FMT]));
+	return parseWatcher(bus.panes());
 }
 
 /** Live = a pane that hasn't exited (`pane_dead` corpses don't count). */
@@ -77,15 +73,23 @@ const liveAgents = (roster: WatcherEntry[]): WatcherEntry[] => roster.filter((r)
 /** Context of the open panel, so the refresh timer can self-close with a notice. */
 let watcherCtx: ExtensionContext | undefined;
 
-/** Pull a cursor onto the roster and resize the feed scroll to its fresh bound. */
+/** Roster rows the panel can show (borders eat two). */
+function visibleRows(): number {
+	return Math.max(1, (WATCHER.placement === "left" ? watcherOverlayRows() : WATCHER.belowRows) - 2);
+}
+
+/** Keep the cursor and the scroll window inside the roster. */
 function clamp(): void {
 	const f = state.watcher;
 	f.selected = Math.min(f.selected, Math.max(0, f.roster.length - 1));
-	f.scroll = Math.min(f.scroll, f.maxScroll);
+	const rows = visibleRows();
+	f.top = Math.max(0, Math.min(f.top, Math.max(0, f.roster.length - rows)));
+	if (f.selected < f.top) f.top = f.selected;
+	if (f.selected >= f.top + rows) f.top = f.selected - rows + 1;
 }
 
 /** Dashboard body: cursor, life-dot, session name, right-aligned status. */
-function dashboardBody(theme: Theme, inner: number): string[] {
+function rosterBody(theme: Theme, inner: number): string[] {
 	// dead panes stay in the roster until the next refresh drops them
 	return state.watcher.roster.map((r, i) => {
 		const sel = i === state.watcher.selected;
@@ -98,41 +102,29 @@ function dashboardBody(theme: Theme, inner: number): string[] {
 }
 
 /**
- * The whole panel: title border, dashboard rows or feed tail, bottom border.
+ * The whole panel: title border, roster rows, bottom border with the key hint.
  * `maxRows` caps the height (WATCHER.heightPct of the terminal in overlay mode,
- * WATCHER.belowRows in widget mode); `fill` pads the dashboard out to exactly
+ * WATCHER.belowRows in widget mode); `fill` pads the roster out to exactly
  * `maxRows` — required when stacked, since the overlay position is fixed per mount.
  */
 function renderPanel(theme: Theme, width: number, maxRows: number, fill = false): string[] {
 	const f = state.watcher;
 	const inner = Math.max(1, width - 2);
-	const title =
-		f.mode === "feed"
-			? ` watcher · ${f.roster[f.selected]?.name ?? "?"}${f.scroll > 0 ? ` ↑${f.scroll}` : ""} `
-			: ` watcher · ${f.roster.length} agent${f.roster.length === 1 ? "" : "s"} `;
+	const title = ` watcher · ${f.roster.length} agent${f.roster.length === 1 ? "" : "s"} `;
+	const rows = Math.max(1, maxRows - 2);
 
-	if (f.mode === "feed") {
-		const bodyRows = Math.max(1, maxRows - 2);
-		const wrapped = f.feed ? wrapTextWithAnsi(f.feed.replace(/\n$/, ""), inner) : [];
-		f.bodyRows = bodyRows;
-		f.maxScroll = Math.max(0, wrapped.length - bodyRows);
-		const scroll = Math.min(f.scroll, f.maxScroll);
-		const end = Math.max(0, wrapped.length - scroll);
-		const shown = wrapped.slice(Math.max(0, end - bodyRows), end);
-		const body = shown.map((l) => frame(theme, " " + truncateToWidth(l, Math.max(0, inner - 1)), width));
-		while (body.length < bodyRows) body.push(frame(theme, theme.fg("dim", " (empty pane) "), width));
-		return [topBorder(theme, width, title), ...body, truncateToWidth(theme.fg("border", "╰" + "─".repeat(Math.max(0, width - 2)) + "╯"), width)];
-	}
+	const all = rosterBody(theme, inner);
+	f.top = Math.max(0, Math.min(f.top, Math.max(0, all.length - rows)));
+	const body = all.slice(f.top, f.top + rows).map((l) => frame(theme, l, width));
+	if (fill) while (body.length < rows) body.push(frame(theme, "", width));
 
-	const body = dashboardBody(theme, inner).slice(0, Math.max(0, maxRows - 2));
-	if (fill) while (body.length < Math.max(0, maxRows - 2)) body.push(frame(theme, "", width));
-	return [topBorder(theme, width, title), ...body.map((l) => frame(theme, l, width)), truncateToWidth(theme.fg("border", "╰" + "─".repeat(Math.max(0, width - 2)) + "╯"), width)];
+	return [topBorder(theme, width, title), ...body, bottomBorder(theme, width, "ctrl+e attach")];
 }
 
 /**
- * The watcher's height budget: WATCHER.heightPct of the terminal. The feed fills it;
- * the dashboard caps at it; thinking reserves exactly this much of the column
- * whenever the watcher is shown, stacked or not.
+ * The watcher's height budget: WATCHER.heightPct of the terminal. The roster
+ * fills it; thinking reserves exactly this much of the column whenever the
+ * watcher is shown, stacked or not.
  */
 export function watcherOverlayRows(): number {
 	return Math.max(3, Math.floor(((state.termHeight || 24) * WATCHER.heightPct) / 100));
@@ -143,31 +135,25 @@ export function watcherOverlayRows(): number {
 /** One refresh at a time; skip a tick if tmux hasn't answered the last one. */
 let refreshing = false;
 
-/** Re-read roster (and the open feed) async; render only when something changed. */
+/** Re-read the roster async; render only when something changed. */
 function refresh(): void {
 	const f = state.watcher;
 	if (f.mode === "closed" || refreshing) return;
 	refreshing = true;
-	tmuxAsync(["list-panes", "-a", "-F", WATCHER_FMT], (raw) => {
+	bus.panesAsync((panes) => {
 		refreshing = false;
 		if (f.mode === "closed") return;
-		const roster = parseWatcher(raw);
+		const roster = parseWatcher(panes);
 		if (!liveAgents(roster).length) {
 			// Last agent gone: the watcher has nothing to show — close and say why.
 			closeWatcherPanel();
 			if (watcherCtx) atlasNotify(watcherCtx, "no live agents — watcher closed");
 			return;
 		}
-		const agent = f.mode === "feed" ? roster[Math.min(f.selected, roster.length - 1)] : undefined;
-		const finish = (feed: string): void => {
-			if (JSON.stringify(roster) === JSON.stringify(f.roster) && feed === f.feed) return;
-			f.roster = roster;
-			f.feed = feed;
-			clamp();
-			state.tui?.requestRender();
-		};
-		if (agent) tmuxAsync(["capture-pane", "-t", agent.name, "-p", "-e", "-S", `-${WATCHER.feedLines}`], finish);
-		else finish("");
+		if (JSON.stringify(roster) === JSON.stringify(f.roster)) return;
+		f.roster = roster;
+		clamp();
+		state.tui?.requestRender();
 	});
 }
 
@@ -201,7 +187,7 @@ export function mountWatcherWidget(ctx: ExtensionContext): void {
 /**
  * Open the panel (overlay mode mounts it and starts the timer). Always docked
  * above the footer at WATCHER.heightPct; `stacked` (thinking is open) pads the
- * dashboard to exactly that height so the column has no hole.
+ * roster to exactly that height so the column has no hole.
  */
 export function openWatcher(ctx: ExtensionContext, stacked = false): void {
 	const f = state.watcher;
@@ -212,8 +198,10 @@ export function openWatcher(ctx: ExtensionContext, stacked = false): void {
 		return;
 	}
 	watcherCtx = ctx;
-	f.mode = "dashboard";
+	f.mode = "roster";
 	f.roster = roster;
+	f.selected = 0;
+	f.top = 0;
 	clamp();
 	stopTimer();
 	state.watcherTimer = setInterval(refresh, WATCHER.pollMs);
@@ -227,20 +215,9 @@ export function openWatcher(ctx: ExtensionContext, stacked = false): void {
 			(tui, theme, _keybindings, done) => {
 				state.tui = tui;
 				closeOverlay = () => done(undefined);
-				const scrollBy = (lines: number): void => {
-					const f2 = state.watcher;
-					if (f2.mode !== "feed") return;
-					f2.scroll = Math.max(0, Math.min(f2.maxScroll, f2.scroll + lines));
-					tui.requestRender();
-				};
 				return {
 					render: (width: number): string[] => renderPanel(theme, width, rows, stacked),
 					invalidate() {},
-					handleMouse(event) {
-						if (event.type !== "wheel" || !event.wheelDelta) return undefined;
-						scrollBy(-event.wheelDelta);
-						return { handled: true };
-					},
 				};
 			},
 			{
@@ -273,12 +250,24 @@ export function closeWatcherPanel(): void {
 	watcherCtx = undefined;
 }
 
+// ── opening a session in its own window ──
+
+/**
+ * Open the selected session in a new window of the user's own tmux, attached
+ * to the bus: a nested client, so the master can type into the worker's pi.
+ */
+function attachSelected(ctx: ExtensionContext): void {
+	const target = state.watcher.roster[state.watcher.selected];
+	if (!target) return;
+	const error = bus.attachWindow(target.name);
+	atlasNotify(ctx, error ?? `opened ${target.name} in a new window`);
+}
+
 // ── keys (routed from index.ts's global listener) ──
 
 /**
  * Consume watcher keys. Alt combos are left alone so the editor keeps every
- * text key; page keys are claimed only while a feed is shown.
- * `thinkingOpen` (from index.ts) decides the panel's split geometry.
+ * text key. `thinkingOpen` (from index.ts) decides the panel's split geometry.
  * Returns true when the key was eaten.
  */
 export function watcherKey(ctx: ExtensionContext, data: string, thinkingOpen = false): boolean {
@@ -297,55 +286,21 @@ export function watcherKey(ctx: ExtensionContext, data: string, thinkingOpen = f
 		return false;
 	}
 	if (matchesKey(data, "ctrl+f")) {
-		// Rotation: roster → feed → closed (open was handled above).
-		if (f.mode === "feed") closeWatcherPanel();
-		else {
-			f.mode = "feed";
-			f.scroll = 0;
-			refresh();
-		}
-		state.tui?.requestRender();
+		closeWatcherPanel();
 		return true;
 	}
 	if (matchesKey(data, "ctrl+e")) {
-		f.mode = f.mode === "feed" ? "dashboard" : "feed";
-		f.scroll = 0;
-		refresh();
-		state.tui?.requestRender();
+		attachSelected(ctx);
 		return true;
 	}
 	const move = (step: number): boolean => {
 		if (!f.roster.length) return true;
 		f.selected = (f.selected + step + f.roster.length) % f.roster.length;
-		f.scroll = 0;
-		refresh(); // roster/feed refresh only; the cursor move itself needs its own frame
+		clamp();
 		state.tui?.requestRender();
 		return true;
 	};
 	if (matchesKey(data, "ctrl+j")) return move(1);
 	if (matchesKey(data, "ctrl+k")) return move(-1);
-	if (f.mode === "feed") {
-		const page = Math.max(1, f.bodyRows - 1);
-		if (matchesKey(data, "pageUp") || matchesKey(data, "ctrl+pageUp")) {
-			f.scroll = Math.min(f.maxScroll, f.scroll + page);
-			state.tui?.requestRender();
-			return true;
-		}
-		if (matchesKey(data, "pageDown") || matchesKey(data, "ctrl+pageDown")) {
-			f.scroll = Math.max(0, f.scroll - page);
-			state.tui?.requestRender();
-			return true;
-		}
-		if (matchesKey(data, "ctrl+home")) {
-			f.scroll = f.maxScroll;
-			state.tui?.requestRender();
-			return true;
-		}
-		if (matchesKey(data, "ctrl+end")) {
-			f.scroll = 0;
-			state.tui?.requestRender();
-			return true;
-		}
-	}
 	return false;
 }

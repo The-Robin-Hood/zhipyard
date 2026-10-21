@@ -69,16 +69,13 @@ export const state = {
 	busyUi: undefined as ExtensionContext["ui"] | undefined,
 	/** Watcher panel state (Ctrl+F): mode and its data. */
 	watcher: {
-		/** closed → dashboard (roster) → feed (selected agent's screen). */
-		mode: "closed" as "closed" | "dashboard" | "feed",
+		/** closed → roster (the sessions on the watcher socket). */
+		mode: "closed" as "closed" | "roster",
+		/** Cursor on the roster. */
 		selected: 0,
+		/** First visible roster row (roster longer than the panel). */
+		top: 0,
 		roster: [] as WatcherEntry[],
-		/** Selected agent's captured screen (capture-pane tail, ANSI kept). */
-		feed: "",
-		/** Feed scroll: rows back from the newest line, and its bound. */
-		scroll: 0,
-		maxScroll: 0,
-		bodyRows: 0,
 		visible: false,
 	},
 	/** Timer ticking the watcher refresh while the panel is open. */

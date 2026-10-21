@@ -27,7 +27,7 @@ export const THINKING: {
 	maxChars: 50_000, // buffer cap; only the tail is rendered
 };
 
-/** Watcher panel: a read-only view of the tmux agent watcher, toggled with Ctrl+F. */
+/** Watcher panel: the roster of tmux sessions on the watcher socket, toggled with Ctrl+F. */
 export const WATCHER: {
 	enabled: boolean;
 	/** Dedicated tmux socket — every session on it belongs to the watcher. */
@@ -38,13 +38,11 @@ export const WATCHER: {
 	/** Column cap and height for the below-editor widget. */
 	maxCols: number;
 	belowRows: number;
-	/** % of terminal height: feed fills it, dashboard caps at it, thinking reserves
-	 *  exactly this much of the column whenever the watcher shows. */
+	/** % of terminal height: the roster fills it, thinking reserves exactly this
+	 *  much of the column whenever the watcher shows. */
 	heightPct: number;
-	/** Refresh cadence for roster/feed while open; no timer when closed. */
+	/** Refresh cadence for the roster while open; no timer when closed. */
 	pollMs: number;
-	/** capture-pane history depth per agent feed. */
-	feedLines: number;
 	/** Hide the panel below this terminal width. */
 	minTermWidth: number;
 } = {
@@ -55,7 +53,6 @@ export const WATCHER: {
 	belowRows: 12,
 	heightPct: 37,
 	pollMs: 750,
-	feedLines: 300,
 	minTermWidth: 100,
 };
 
