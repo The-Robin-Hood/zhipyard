@@ -24,13 +24,23 @@ import {
 } from "./thinking.ts";
 
 export default function atlas(pi: ExtensionAPI) {
-	// hide reasoning in the transcript; the panel shows it instead
-	pi.registerMarkdownTransformer((markdown, context) =>
-		context.messageType === "assistant-thinking" && ATLAS.enabled ? "" : markdown,
-	);
+	// No chrome in forged panes: slaves render plain pi chat (cleaner watcher
+	// feeds, more rows). Same socket rule as hephaestus's wire — `$TMUX` is
+	// `<socket>,<pid>,<pane>`; athena + hestia stay on for billing regardless.
+	const inForgePane = (process.env.TMUX ?? "").split(",")[0]?.endsWith(`/${WATCHER.socket}`) ?? false;
+	const ui = ATLAS.enabled && !inForgePane;
+
+	// hide reasoning in the transcript; the panel shows it instead. In a forge
+	// pane nothing may hide: slaves' thinking scrolls in the transcript itself.
+	if (ui) {
+		pi.registerMarkdownTransformer((markdown, context) =>
+			context.messageType === "assistant-thinking" && ATLAS.enabled ? "" : markdown,
+		);
+	}
 
 	pi.on("session_start", (_event, ctx) => {
 		if (ctx.mode !== "tui") return;
+		if (!ui) return; // slaves: zero atlas UI, zero atlas timers
 		state.title = pi.getSessionName() ?? "";
 		state.cwd = ctx.cwd;
 		setModel(ctx.model);
@@ -44,8 +54,9 @@ export default function atlas(pi: ExtensionAPI) {
 		void checkUpdate();
 	});
 
-	// athena seeded the persisted record
+	// athena seeded the persisted record (UI mirror only — slaves skip the repaint)
 	pi.events.on("hestia:restored", () => {
+		if (!ui) return;
 		const record = athenaRecord(pi);
 		if (record) applyRecord(record);
 		state.tui?.requestRender();
@@ -54,12 +65,14 @@ export default function atlas(pi: ExtensionAPI) {
 	// athena refined (upstream rates landed) or rewrote the record
 	pi.events.on("hestia:changed", (event) => {
 		if ((event as { daemon?: string }).daemon !== "athena") return;
+		if (!ui) return;
 		const record = athenaRecord(pi);
 		if (record) applyRecord(record);
 		state.tui?.requestRender();
 	});
 
 	pi.on("session_info_changed", (event) => {
+		if (!ui) return;
 		state.title = event.name ?? "";
 		state.tui?.requestRender();
 	});
@@ -67,23 +80,27 @@ export default function atlas(pi: ExtensionAPI) {
 	// a real model switch drops the billed rates; the new model's catalog rates
 	// show until athena bills again
 	pi.on("model_select", (event) => {
+		if (!ui) return;
 		setModel(event.model);
 		if (event.source !== "restore") state.pricing = undefined;
 		state.tui?.requestRender();
 	});
 
 	pi.on("thinking_level_select", (event) => {
+		if (!ui) return;
 		state.thinking = event.level;
 		state.tui?.requestRender();
 	});
 
 	// panel mirrors the current run: cleared on a new run, kept after
 	pi.on("agent_start", () => {
+		if (!ui) return;
 		beginThinkingRun();
 		state.tui?.requestRender();
 	});
 
 	pi.on("message_update", (event) => {
+		if (!ui) return; // slaves: no thinking capture, no repaints
 		const update = event.assistantMessageEvent;
 		if (update.type === "thinking_delta") appendThinking(update.delta);
 		else if (update.type === "thinking_end") setThinking(update.content);
@@ -93,6 +110,7 @@ export default function atlas(pi: ExtensionAPI) {
 
 	// name the session once, on the first user request
 	pi.on("input", (event, ctx) => {
+		if (!ui) return; // slaves: no namer call, their name comes from /dispatch
 		const text = event.text?.trim();
 		if (!text || text.startsWith("/")) return;
 		if (state.namingInFlight || pi.getSessionName() || userMessageCount(ctx) > 0) return;
@@ -108,23 +126,24 @@ export default function atlas(pi: ExtensionAPI) {
 	});
 
 	pi.on("agent_end", (_event, ctx) => {
-		if (ctx.mode !== "tui") return;
+		if (ctx.mode !== "tui" || !ui) return;
 		state.tui?.requestRender();
 	});
 
 	pi.on("message_end", (event, ctx) => {
 		// bill in every mode: athena scans history (which excludes the message
-		// still landing) and adds this request's usage to the totals
+		// still landing) and adds this request's usage to the totals — billing
+		// runs even in slaves, the UI mirror does not.
 		const usage = "usage" in event.message ? event.message.usage : undefined;
 		if (usage) {
 			pi.events.emit("athena:bill", {
 				usage,
 				model: ctx.model ? { id: ctx.model.id, provider: ctx.model.provider, cost: ctx.model.cost } : undefined,
 			});
-			const record = athenaRecord(pi);
-			if (record) applyRecord(record);
 		}
-		if (ctx.mode !== "tui") return;
+		if (ctx.mode !== "tui" || !ui) return;
+		const record = athenaRecord(pi);
+		if (record) applyRecord(record);
 		refreshContext(ctx, pi);
 		state.tui?.requestRender();
 	});
@@ -190,6 +209,10 @@ export default function atlas(pi: ExtensionAPI) {
 	pi.registerCommand("zeus", {
 		description: "Toggle the atlas layout (off = pi default)",
 		handler: async (_args: string, ctx: ExtensionCommandContext) => {
+			if (inForgePane) {
+				ctx.ui.notify("zeus: forged panes stay chrome-free", "warning");
+				return;
+			}
 			ATLAS.enabled = !ATLAS.enabled;
 			if (ATLAS.enabled) {
 				installAtlas(ctx);
