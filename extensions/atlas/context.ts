@@ -1,27 +1,11 @@
-/**
- * Context-window dashboard, rendered inline in the bar's right column.
- * The full `/context` overlay was too large for the header, so it is compacted
- * to one row per category (Sys/Tools/Call/Msgs/Free). The breakdown is computed
- * on change (see `refreshContext`), never on the render path.
- */
+/* Context-window dashboard, rendered inline in the bar's right column */
+
 import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
-import { visibleWidth } from "@earendil-works/pi-tui";
 import { state, type ContextCategory } from "./state.ts";
+import { formatTokens, padTo } from "./utils.ts";
 
-/** Fixed width of the right column, so the middle never shifts. */
-export const RIGHT_WIDTH = 33;
-
-/** Cells in each category bar. */
+export const CONTEXT_DASHBOARD_WIDTH = 33;
 const BAR_CELLS = 6;
-
-export const formatTokens = (n: number | null | undefined) => {
-	if (n == null) return "N/A";
-	if (n >= 1_000_000) return (n / 1_000_000).toFixed(1) + "M";
-	if (n >= 1_000) return (n / 1_000).toFixed(1) + "K";
-	return n.toString();
-};
-
-const padTo = (s: string, w: number): string => s + " ".repeat(Math.max(0, w - visibleWidth(s)));
 
 const estimateTokens = (text: string) => Math.ceil(text.length / 4);
 
@@ -82,7 +66,11 @@ export function refreshContext(ctx: ExtensionContext, pi: ExtensionAPI): void {
 	const categories: ContextCategory[] = [
 		{ label: "Sys", value: scale(systemRaw), color: "muted" },
 		{ label: "Tools", value: scale(toolDefsRaw), color: "dim" },
-		{ label: "Call", value: scale(toolUseRaw + toolResultRaw), color: "success" },
+		{
+			label: "Call",
+			value: scale(toolUseRaw + toolResultRaw),
+			color: "success",
+		},
 		{ label: "Msgs", value: scale(msgRaw), color: "accent" },
 		{ label: "Free", value: Math.max(0, limit - actual), color: "borderMuted" },
 	];
@@ -100,10 +88,11 @@ export function contextRows(theme: Theme): string[] {
 		if (filled === 0 && cat.value > 0) filled = 1;
 		filled = Math.min(filled, BAR_CELLS);
 		const bar =
-			theme.fg(cat.color, " ■".repeat(filled)) + theme.fg("borderMuted", " □".repeat(BAR_CELLS - filled));
+			theme.fg(cat.color, " ■".repeat(filled)) +
+			theme.fg("borderMuted", " □".repeat(BAR_CELLS - filled));
 		const label = theme.fg("muted", cat.label.padEnd(5));
 		const tokens = theme.fg("accent", formatTokens(cat.value).padStart(5));
 		const pct = theme.fg("dim", `(${(share * 100).toFixed(1)}%)`.padStart(8));
-		return padTo(`${label}${bar} ${tokens} ${pct}`, RIGHT_WIDTH);
+		return padTo(`${label}${bar} ${tokens} ${pct}`, CONTEXT_DASHBOARD_WIDTH);
 	});
 }
