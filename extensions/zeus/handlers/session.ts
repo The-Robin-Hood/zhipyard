@@ -10,7 +10,7 @@ import { countExtensions, countSkills } from "../helpers/skillsExtns";
 import { state } from "../state";
 import { refreshContext } from "../helpers/context";
 import { installZLayout, restoreDefaultLayout } from "../ui/layout";
-import { applyRecord } from "../ui/data";
+import { applyRecord, clearMirror } from "../ui/data";
 import { priceRequest } from "../billing";
 import { readBill, restore } from "../store";
 import { modelRef, onRefined } from "./billing";
@@ -27,6 +27,8 @@ export function zSessionStart(pi: ExtensionAPI, ctx: ExtensionContext) {
 	state.skills = countSkills(pi, ctx.cwd);
 	state.extensions = countExtensions(pi);
 	setModel(ctx.model);
+	// module state survives /new: zero the mirror, then apply what persisted
+	clearMirror();
 	const bill = readBill();
 	if (bill) applyRecord(bill);
 	refreshContext(ctx, pi);

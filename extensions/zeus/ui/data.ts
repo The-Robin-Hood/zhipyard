@@ -6,6 +6,14 @@
 import type { BillRecord } from "../types.ts";
 import { state } from "../state.ts";
 
+/** Drop the mirrored record — a fresh or resumed-without-record session shows zeros. */
+export function clearMirror(): void {
+	state.last = undefined;
+	state.provider = undefined;
+	state.pricing = undefined;
+	state.stats = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 };
+}
+
 /** Copy the persisted record into the bar's render state. No math. */
 export function applyRecord(record: BillRecord): void {
 	state.last = record;

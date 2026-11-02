@@ -32,14 +32,9 @@ export function restore(ctx: ExtensionContext): number {
 	return sections.size;
 }
 
-/** One section of the merged record, or undefined. */
-export function readSection<T>(section: string): T | undefined {
-	return sections.get(section) as T | undefined;
-}
-
 /** The persisted bill, or undefined when nothing was billed yet. */
 export function readBill(): BillRecord | undefined {
-	return readSection<BillRecord>(BILL_SECTION);
+	return sections.get(BILL_SECTION) as BillRecord | undefined;
 }
 
 /** Merge one section and append the merged record to the session. */
