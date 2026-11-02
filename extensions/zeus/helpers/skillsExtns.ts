@@ -31,7 +31,7 @@ export function countSkills(pi: ExtensionAPI, cwd: string): number {
 		const found = new Set<string>();
 		for (const root of skillRoots(agentDir, cwd, pi.getSettings())) {
 			if (!existsSync(root)) continue;
-			for (const skill of loadSkillsFromDir({ dir: root, source: "atlas" }).skills) found.add(skill.filePath);
+			for (const skill of loadSkillsFromDir({ dir: root, source: "zeus" }).skills) found.add(skill.filePath);
 		}
 		return found.size;
 	} catch {

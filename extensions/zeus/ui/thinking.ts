@@ -1,11 +1,11 @@
 /**
  * thinking — routes the model's reasoning into a right-hand overlay panel.
- * Atlas suppresses the transcript copy while it is on (see index.ts), so the
+ * Zeus suppresses the transcript copy while it is on (see index.ts), so the
  * reasoning lives in one place. Hidden by default (Ctrl+T), hidden below
  * `THINKING.minTermWidth`; follows the newest line, pages back on wheel/page keys.
  */
 import type { ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
-import { matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import { matchesKey, truncateToWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { THINKING, HEADER_ROWS, ZEUS } from "../config.ts";
 import { state } from "../state.ts";
 import { padTo } from "../helpers/utils.ts";

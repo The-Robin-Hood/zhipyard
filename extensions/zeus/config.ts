@@ -17,7 +17,7 @@ export const THINKING = {
 	maxChars: 50_000, // buffer cap; only the tail is rendered
 };
 
-/** Widget and status keys owned by atlas. Never collide with other extensions. */
+/** Widget and status keys owned by zeus. Never collide with other extensions. */
 export const KEY = {
 	busy: "zeus:busy",
 	notice: "zeus:notice",

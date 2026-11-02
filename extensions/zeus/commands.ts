@@ -4,7 +4,7 @@ import { installZLayout, restoreDefaultLayout } from "./ui/layout";
 import { generateSessionName } from "./helpers/sessionName";
 import { busyStart, clearBusy, zNotify } from "./ui/notifier";
 import { readBill } from "./store";
-import { formatAthenaData } from "./ui/data";
+import { formatZeusData } from "./ui/data";
 
 export default function zCmdRegister(pi: ExtensionAPI) {
 	pi.registerCommand("zeus-view", {
@@ -44,7 +44,7 @@ export default function zCmdRegister(pi: ExtensionAPI) {
 				ctx.ui.notify("No usage recorded yet", "warning");
 				return;
 			}
-			ctx.ui.notify(formatAthenaData(data), "info");
+			ctx.ui.notify(formatZeusData(data), "info");
 		},
 	});
 }

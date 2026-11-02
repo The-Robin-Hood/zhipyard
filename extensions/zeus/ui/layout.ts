@@ -19,7 +19,7 @@ export function installZLayout(ctx: ExtensionContext): void {
 	if (ZEUS.minimal) installMinimalSetup(ctx.ui);
 }
 
-/** Hand every atlas-owned slot back to pi. Idempotent. */
+/** Hand every zeus-owned slot back to pi. Idempotent. */
 export function restoreDefaultLayout(ctx: ExtensionContext): void {
 	uninstallHeader(ctx.ui);
 	uninstallFooter(ctx.ui);

@@ -1,7 +1,6 @@
 /**
  * billing — the factory's calculator. Owns all pricing and math: which provider
  * serves a request, what it costs per M, and the running session totals
- * (formerly athena). Everything else asks instead of computing.
  *
  * Unknown upstream rates fall back to the model's catalog rates and are refined
  * once the endpoint fetch lands — one fetch per model@host per process. Totals

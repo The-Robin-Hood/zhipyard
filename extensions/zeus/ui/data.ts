@@ -34,7 +34,7 @@ export function applyRecord(record: BillRecord): void {
 }
 
 /** Last request and cumulative totals, as computed by billing. */
-export function formatAthenaData(d: BillRecord): string {
+export function formatZeusData(d: BillRecord): string {
 	const n = (v: number) => v.toLocaleString("en-US");
 	return [
 		`Provider: ${d.provider.name}`,
