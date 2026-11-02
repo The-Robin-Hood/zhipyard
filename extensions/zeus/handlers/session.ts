@@ -10,8 +10,16 @@ import { countExtensions, countSkills } from "../helpers/skillsExtns";
 import { state } from "../state";
 import { refreshContext } from "../helpers/context";
 import { installZLayout, restoreDefaultLayout } from "../ui/layout";
+import { applyRecord } from "../ui/data";
+import { priceRequest } from "../billing";
+import { readBill, restore } from "../store";
+import { modelRef, onRefined } from "./billing";
+import { clearBusy, clearNoticeTimer } from "../ui/notifier";
+import { closeThinkingPanel } from "../ui/thinking";
 
 export function zSessionStart(pi: ExtensionAPI, ctx: ExtensionContext) {
+	// rebuild the persisted record before anything reads it — in every mode
+	restore(ctx);
 	if (ctx.mode !== "tui") return;
 	state.title = pi.getSessionName() ?? "";
 	state.cwd = ctx.cwd;
@@ -19,6 +27,8 @@ export function zSessionStart(pi: ExtensionAPI, ctx: ExtensionContext) {
 	state.skills = countSkills(pi, ctx.cwd);
 	state.extensions = countExtensions(pi);
 	setModel(ctx.model);
+	const bill = readBill();
+	if (bill) applyRecord(bill);
 	refreshContext(ctx, pi);
 
 	if (pi.getFlag("minimal-zeus")) ZEUS.minimal = true;
@@ -34,27 +44,16 @@ export function zSessionInfoChanged(event: SessionInfoChangedEvent) {
 }
 
 export function zSessionCompact(pi: ExtensionAPI, ctx: ExtensionContext) {
-	// pi.events.emit("athena:bill", {
-	// 	usage: undefined,
-	// 	model: ctx.model
-	// 		? {
-	// 			id: ctx.model.id,
-	// 			provider: ctx.model.provider,
-	// 			cost: ctx.model.cost,
-	// 		}
-	// 		: undefined,
-	// });
-	// const record = athenaRecord(pi);
-	// if (record) applyRecord(record);
-	// if (ctx.mode !== "tui") return;
-	// refreshContext(ctx, pi);
-	// state.tui?.requestRender();
+	// no request usage; billing rescans history so the totals absorb the
+	// compaction call itself
+	applyRecord(priceRequest(pi, ctx, undefined, modelRef(ctx), onRefined));
+	if (ctx.mode !== "tui") return;
+	refreshContext(ctx, pi);
+	state.tui?.requestRender();
 }
 
 export function zSessionShutdown() {
-		// clearNoticeTimer();
-		// clearBusy();
-		// unbindThinkingToggle?.();
-		// unbindThinkingToggle = undefined;
-		// closeThinkingPanel();
+	clearNoticeTimer();
+	clearBusy();
+	closeThinkingPanel();
 }

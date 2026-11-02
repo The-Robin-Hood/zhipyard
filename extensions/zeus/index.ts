@@ -1,8 +1,11 @@
 import { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { zSessionCompact, zSessionInfoChanged, zSessionShutdown, zSessionStart } from "./handlers/session";
 import zCmdRegister from "./commands";
+import { zMessageEnd } from "./handlers/billing";
 import { zModelThinkLevelSelect } from "./handlers/model";
 import { zOnInput } from "./handlers/input";
+import { zThinkingEvents } from "./handlers/thinking";
+import { captureHost } from "./billing.ts";
 
 export default function zeus(pi: ExtensionAPI) {
 	pi.registerFlag("minimal-zeus", { type: "boolean", default: false });
@@ -13,9 +16,13 @@ export default function zeus(pi: ExtensionAPI) {
 	pi.on("session_compact", (_event, ctx) => zSessionCompact(pi, ctx));
 	pi.on("session_shutdown", () => zSessionShutdown());
 
-	pi.on("input", (event, ctx) => zOnInput(pi,event, ctx));
+	// the routed upstream rides every OpenRouter stream chunk; billing reads it
+	pi.on("provider_stream_event", (event) => captureHost(event));
+	pi.on("message_end", (event, ctx) => zMessageEnd(pi, event, ctx));
+
+	pi.on("input", (event, ctx) => zOnInput(pi, event, ctx));
 
 	zCmdRegister(pi);
 	zModelThinkLevelSelect(pi);
-
+	zThinkingEvents(pi);
 }

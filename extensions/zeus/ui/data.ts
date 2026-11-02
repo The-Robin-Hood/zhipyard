@@ -1,26 +1,12 @@
 /**
- * Display data for the bar. Atlas computes nothing here: usage, pricing and
- * cost live in athena, persisted by hestia; atlas copies athena's `zeus-data`
- * section into its render state.
+ * Display data for the bar. Zeus computes nothing here: usage, pricing and cost
+ * live in billing, persisted by the store; this module copies the persisted
+ * record into render state.
  */
-import { existsSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { VERSION, getAgentDir, loadSkillsFromDir } from "@earendil-works/pi-coding-agent";
 import type { BillRecord } from "../types.ts";
 import { state } from "../state.ts";
 
-
-
-/** Athena's section of the latest merged `zeus-data` record, or undefined. */
-export function athenaRecord(pi: ExtensionAPI): BillRecord | undefined {
-	let found: BillRecord | undefined;
-	pi.events.emit("hestia:read", { daemon: "athena", cb: (data: unknown) => (found = data as BillRecord | undefined) });
-	return found;
-}
-
-/** Copy athena's persisted record into the bar's render state. No math. */
+/** Copy the persisted record into the bar's render state. No math. */
 export function applyRecord(record: BillRecord): void {
 	state.last = record;
 	state.provider = record.provider.name;
@@ -39,7 +25,7 @@ export function applyRecord(record: BillRecord): void {
 	};
 }
 
-/** Last request and cumulative totals, as computed by athena. */
+/** Last request and cumulative totals, as computed by billing. */
 export function formatAthenaData(d: BillRecord): string {
 	const n = (v: number) => v.toLocaleString("en-US");
 	return [

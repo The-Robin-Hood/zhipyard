@@ -6,7 +6,7 @@
  */
 import type { ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import { matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
-import { THINKING, HEADER_ROWS } from "../config.ts";
+import { THINKING, HEADER_ROWS, ZEUS } from "../config.ts";
 import { state } from "../state.ts";
 import { padTo } from "../helpers/utils.ts";
 
@@ -155,16 +155,14 @@ export function setThinking(content: string): void {
 
 
 
-let unbindThinkingToggle: (() => void) | undefined;
-
-function bindThinkingToggle(ctx: ExtensionContext): void {
-	unbindThinkingToggle?.();
-	const remountThinking = (): void => {
-		closeThinkingPanel();
-		installThinkingPanel(ctx);
-	};
-	unbindThinkingToggle = ctx.ui.onTerminalInput((data) => {
-		if (!ATLAS.enabled) return undefined;
+/**
+ * Ctrl+T opens/closes the panel through a global input hook (pi reserves the
+ * shortcut for extensions, so registerShortcut is not an option). Wire a caller
+ * (session layout or a user command) to make the panel reachable.
+ */
+export function bindThinkingToggle(ctx: ExtensionContext): () => void {
+	const unbind = ctx.ui.onTerminalInput((data) => {
+		if (!ZEUS.enabled) return undefined;
 		if (matchesKey(data, "ctrl+t")) {
 			if (thinkingPanelOpen()) closeThinkingPanel();
 			else installThinkingPanel(ctx);
@@ -174,5 +172,6 @@ function bindThinkingToggle(ctx: ExtensionContext): void {
 
 		return undefined;
 	});
+	return unbind;
 }
 

@@ -11,7 +11,7 @@ export const HEADER_ROWS = 5;
 
 /** Thinking overlay: a right-hand panel, hidden by default and toggled with Ctrl+T. */
 export const THINKING = {
-	width: "37%",
+	width: "37%" as const,
 	minTermWidth: 70,
 	bottomReserve: 5, // rows kept clear for the editor and footer
 	maxChars: 50_000, // buffer cap; only the tail is rendered
