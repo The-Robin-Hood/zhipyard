@@ -2,7 +2,7 @@
 import { homedir } from "node:os";
 import { CustomEditor, ExtensionUIContext, type Theme } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
-import { state } from "./state.ts";
+import { state } from "../state.ts";
 import { uninstallHeader } from "./header.ts";
 
 function footerLine(theme: Theme, width: number): string[] {

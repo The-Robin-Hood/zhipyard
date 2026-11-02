@@ -2,10 +2,10 @@
 import type { ExtensionContext, ExtensionUIContext, Theme } from "@earendil-works/pi-coding-agent";
 import { VERSION } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
-import { CONTEXT_DASHBOARD_WIDTH, contextRows } from "./context.ts";
-import { state } from "./state.ts";
-import { HEADER_ROWS } from "./config.ts";
-import { formatTokens, padTo } from "./utils.ts";
+import { CONTEXT_DASHBOARD_WIDTH, contextRows } from "../helpers/context.ts";
+import { state } from "../state.ts";
+import { HEADER_ROWS } from "../config.ts";
+import { formatTokens, padTo } from "../helpers/utils.ts";
 
 function headerLines(theme: Theme, width: number): string[] {
 	const body = (line: string) => theme.fg("accent", line);

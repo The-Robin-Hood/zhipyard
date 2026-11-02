@@ -1,7 +1,7 @@
 /** Session naming: reading conversation text, and asking the namer model. */
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth } from "@earendil-works/pi-tui";
-import { SESSION_NAMER } from "./config.ts";
+import { SESSION_NAMER } from "../config";
 
 /** Plain text of a message, for both string and block content. */
 function messageText(message: unknown): string {

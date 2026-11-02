@@ -1,6 +1,6 @@
 /** Switches, keys, and tunables. Nothing here renders or calls the API. */
 /** Master switch plus one switch per slot. */
-export const ATLAS = {
+export const ZEUS = {
 	enabled: true,
 	header: true,
 	footer: true,
@@ -19,8 +19,8 @@ export const THINKING = {
 
 /** Widget and status keys owned by atlas. Never collide with other extensions. */
 export const KEY = {
-	busy: "atlas:busy",
-	notice: "atlas:notice",
+	busy: "zeus:busy",
+	notice: "zeus:notice",
 } as const;
 
 /** Session namer. `openrouter/free` names the session on the first request. */

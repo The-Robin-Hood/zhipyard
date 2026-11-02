@@ -1,14 +1,14 @@
 /** Short pinned messages that clear themselves, and a busy spinner for long calls. */
 import type { ExtensionContext, WidgetPlacement } from "@earendil-works/pi-coding-agent";
-import { KEY } from "./config.ts";
-import { state } from "./state.ts";
+import { KEY } from "../config";
+import { state } from "../state";
 
 const NOTIFY: { position: WidgetPlacement; durationMs: number } = {
 	position: "aboveEditor",
 	durationMs: 3000,
 };
 
-export function atlasNotify(
+export function zNotify(
 	ctx: ExtensionContext,
 	message: string,
 	durationMs = NOTIFY.durationMs,

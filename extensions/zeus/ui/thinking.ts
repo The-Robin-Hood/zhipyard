@@ -6,15 +6,9 @@
  */
 import type { ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import { matchesKey, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
-import { BAR_ROWS } from "./brand.ts";
-import { WATCHER, THINKING } from "./config.ts";
-import { watcherOverlayRows } from "./watcher.ts";
-import { state } from "./state.ts";
-
-/** Rows the pinned top bar occupies: top border, bar rows, bottom border. */
-const TOP_BAR_HEIGHT = BAR_ROWS + 2;
-
-const padTo = (s: string, w: number): string => s + " ".repeat(Math.max(0, w - visibleWidth(s)));
+import { THINKING, HEADER_ROWS } from "../config.ts";
+import { state } from "../state.ts";
+import { padTo } from "../helpers/utils.ts";
 
 /** One framed row: left border, padded content, right border. */
 const frame = (theme: Theme, content: string, width: number): string => {
@@ -34,14 +28,11 @@ function topBorder(theme: Theme, width: number, scroll: number): string {
 
 /**
  * The panel: title border, the tail of the buffered reasoning, bottom border.
- * Shares the right column with the watcher panel: the watcher is docked above
- * the footer at WATCHER.heightPct of the terminal, so thinking shrinks by
  * exactly that many rows; alone, thinking fills the column (newest lines win).
  */
 export function thinkingLines(theme: Theme, width: number): string[] {
 	const termHeight = state.termHeight || 24;
-	const watcherRows = WATCHER.placement === "left" && state.watcher.mode !== "closed" ? watcherOverlayRows() : 0;
-	const total = Math.max(3, termHeight - TOP_BAR_HEIGHT - THINKING.bottomReserve - watcherRows);
+	const total = Math.max(3, termHeight - HEADER_ROWS - THINKING.bottomReserve);
 	const bodyRows = total - 2;
 	const inner = Math.max(1, width - 2);
 
@@ -75,8 +66,6 @@ let unbindScroll: (() => void) | undefined;
 
 /**
  * Mount the panel as a non-capturing top-right overlay at `THINKING.width`.
- * No-op while open. index.ts re-mounts thinking when the watcher opens or
- * closes, so its height accounts for the docked watcher column. Non-capturing
  * so the editor keeps the keyboard: scrolling goes through the global input
  * listener below, the wheel through `handleMouse`.
  */
@@ -119,7 +108,7 @@ export function installThinkingPanel(ctx: ExtensionContext): void {
 				overlayOptions: {
 					anchor: "top-right",
 					width: THINKING.width,
-					margin: { top: TOP_BAR_HEIGHT, bottom: THINKING.bottomReserve },
+					margin: { top: HEADER_ROWS, bottom: THINKING.bottomReserve },
 					maxHeight: "100%",
 					nonCapturing: true,
 					visible: (width: number, height: number) => {
@@ -162,3 +151,28 @@ export function appendThinking(delta: string): void {
 export function setThinking(content: string): void {
 	state.thinkingText = content;
 }
+
+
+
+
+let unbindThinkingToggle: (() => void) | undefined;
+
+function bindThinkingToggle(ctx: ExtensionContext): void {
+	unbindThinkingToggle?.();
+	const remountThinking = (): void => {
+		closeThinkingPanel();
+		installThinkingPanel(ctx);
+	};
+	unbindThinkingToggle = ctx.ui.onTerminalInput((data) => {
+		if (!ATLAS.enabled) return undefined;
+		if (matchesKey(data, "ctrl+t")) {
+			if (thinkingPanelOpen()) closeThinkingPanel();
+			else installThinkingPanel(ctx);
+			state.tui?.requestRender();
+			return { consume: true };
+		}
+
+		return undefined;
+	});
+}
+

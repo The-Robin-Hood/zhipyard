@@ -1,17 +1,27 @@
 /**
- * atlas — screen layout for the pi TUI. Wiring only; one file per concern
+ * atlas — screen layout for the pi TUI. Wiring only; one file per concerndigest
  * (see AGENTS.md for the map). The bar is pinned with a non-capturing overlay
  * because pi's `header` slot lives inside the scroll view. Toggle with `/zeus`.
  */
 
-import type { ExtensionAPI, ExtensionCommandContext, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type {
+	ExtensionAPI,
+	ExtensionCommandContext,
+	ExtensionContext,
+} from "@earendil-works/pi-coding-agent";
 import { matchesKey } from "@earendil-works/pi-tui";
-import { WATCHER, ATLAS } from "./config.ts";
+import { ATLAS } from "./config.ts";
 import { refreshContext } from "./context.ts";
-import { applyRecord, athenaRecord, checkUpdate, formatAthenaData, refreshMeta } from "./data.ts";
+import {
+	applyRecord,
+	athenaRecord,
+	checkUpdate,
+	countExtensions,
+	countSkills,
+	formatAthenaData,
+} from "./data.ts";
 import { installAtlas, restoreDefaults } from "./layout.ts";
-import { contextDigest, pickName, userMessageCount } from "./naming.ts";
-import { closeWatcherPanel, watcherKey, watcherPanelOpen, mountWatcherWidget } from "./watcher.ts";
+import { generateSessionName } from "./naming.ts";
 import { atlasNotify, busyStart, clearBusy, clearNoticeTimer } from "./notify.ts";
 import { state } from "./state.ts";
 import {
@@ -22,13 +32,10 @@ import {
 	setThinking,
 	thinkingPanelOpen,
 } from "./thinking.ts";
+import { getUserMessageCount } from "./utils.ts";
 
 export default function atlas(pi: ExtensionAPI) {
-	// No chrome in forged panes: slaves render plain pi chat (cleaner watcher
-	// feeds, more rows). Same socket rule as hephaestus's wire — `$TMUX` is
-	// `<socket>,<pid>,<pane>`; athena + hestia stay on for billing regardless.
-	const inForgePane = (process.env.TMUX ?? "").split(",")[0]?.endsWith(`/${WATCHER.socket}`) ?? false;
-	const ui = ATLAS.enabled && !inForgePane;
+	const ui = ATLAS.enabled;
 
 	// hide reasoning in the transcript; the panel shows it instead. In a forge
 	// pane nothing may hide: slaves' thinking scrolls in the transcript itself.
@@ -38,19 +45,26 @@ export default function atlas(pi: ExtensionAPI) {
 		);
 	}
 
+	pi.registerFlag("minimal-zeus", { type: "boolean", default: false });
+
 	pi.on("session_start", (_event, ctx) => {
 		if (ctx.mode !== "tui") return;
-		if (!ui) return; // slaves: zero atlas UI, zero atlas timers
+		if (!ui) return;
 		state.title = pi.getSessionName() ?? "";
 		state.cwd = ctx.cwd;
-		setModel(ctx.model);
 		state.thinking = pi.getThinkingLevel();
-		refreshMeta(pi, ctx.cwd);
+		state.skills = countSkills(pi, ctx.cwd);
+		state.extensions = countExtensions(pi);
+		setModel(ctx.model);
+
+		if (pi.getFlag("minimal-zeus")) {
+			ATLAS.minimal = true;
+		}
 		refreshContext(ctx, pi);
 		if (ATLAS.enabled) installAtlas(ctx);
 		else restoreDefaults(ctx);
-		bindThinkingToggle(ctx);
-		mountWatcherWidget(ctx);
+
+		// bindThinkingToggle(ctx);
 		void checkUpdate();
 	});
 
@@ -113,15 +127,24 @@ export default function atlas(pi: ExtensionAPI) {
 		if (!ui) return; // slaves: no namer call, their name comes from /dispatch
 		const text = event.text?.trim();
 		if (!text || text.startsWith("/")) return;
-		if (state.namingInFlight || pi.getSessionName() || userMessageCount(ctx) > 0) return;
+		if (state.namingInFlight || pi.getSessionName() || getUserMessageCount(ctx) > 0) {
+			return;
+		}
 		state.namingInFlight = true;
-		void pickName(ctx, text)
-			.then((name) => {
-				if (name) pi.setSessionName(name);
-			})
-			.catch(() => {})
-			.finally(() => {
+		busyStart(ctx, "naming session");
+		generateSessionName(ctx, text)
+			.then(({ err, name }) => {
 				state.namingInFlight = false;
+				if (err) {
+					ctx.ui.notify(err, "warning");
+					return;
+				}
+
+				pi.setSessionName(name);
+				atlasNotify(ctx, `Named: ${name}`);
+			})
+			.finally(() => {
+				clearBusy();
 			});
 	});
 
@@ -138,7 +161,13 @@ export default function atlas(pi: ExtensionAPI) {
 		if (usage) {
 			pi.events.emit("athena:bill", {
 				usage,
-				model: ctx.model ? { id: ctx.model.id, provider: ctx.model.provider, cost: ctx.model.cost } : undefined,
+				model: ctx.model
+					? {
+						id: ctx.model.id,
+						provider: ctx.model.provider,
+						cost: ctx.model.cost,
+					}
+					: undefined,
 			});
 		}
 		if (ctx.mode !== "tui" || !ui) return;
@@ -152,7 +181,13 @@ export default function atlas(pi: ExtensionAPI) {
 		// no request usage; athena rescans history so the totals include it
 		pi.events.emit("athena:bill", {
 			usage: undefined,
-			model: ctx.model ? { id: ctx.model.id, provider: ctx.model.provider, cost: ctx.model.cost } : undefined,
+			model: ctx.model
+				? {
+					id: ctx.model.id,
+					provider: ctx.model.provider,
+					cost: ctx.model.cost,
+				}
+				: undefined,
 		});
 		const record = athenaRecord(pi);
 		if (record) applyRecord(record);
@@ -167,26 +202,16 @@ export default function atlas(pi: ExtensionAPI) {
 		unbindThinkingToggle?.();
 		unbindThinkingToggle = undefined;
 		closeThinkingPanel();
-		closeWatcherPanel();
 	});
 
 	pi.registerCommand("zeus-rename", {
 		description: "Summarize this session and rename it",
 		handler: async (_args: string, ctx: ExtensionCommandContext) => {
-			const digest = contextDigest(ctx);
-			if (!digest) {
-				ctx.ui.notify("Nothing to name yet", "warning");
-				return;
-			}
 			busyStart(ctx, "naming session");
-			let name: string | undefined;
-			try {
-				name = await pickName(ctx, digest);
-			} finally {
-				clearBusy();
-			}
-			if (!name) {
-				ctx.ui.notify("Could not generate a name", "warning");
+			let { err, name } = await generateSessionName(ctx);
+			clearBusy();
+			if (err) {
+				ctx.ui.notify(err, "warning");
 				return;
 			}
 			pi.setSessionName(name);
@@ -206,7 +231,7 @@ export default function atlas(pi: ExtensionAPI) {
 		},
 	});
 
-	pi.registerCommand("zeus", {
+	pi.registerCommand("zeus-view", {
 		description: "Toggle the atlas layout (off = pi default)",
 		handler: async (_args: string, ctx: ExtensionCommandContext) => {
 			if (inForgePane) {
@@ -229,7 +254,6 @@ let unbindThinkingToggle: (() => void) | undefined;
 
 function bindThinkingToggle(ctx: ExtensionContext): void {
 	unbindThinkingToggle?.();
-	const overlayWatcher = (): boolean => WATCHER.placement === "left" && watcherPanelOpen();
 	const remountThinking = (): void => {
 		closeThinkingPanel();
 		installThinkingPanel(ctx);
@@ -242,18 +266,12 @@ function bindThinkingToggle(ctx: ExtensionContext): void {
 			state.tui?.requestRender();
 			return { consume: true };
 		}
-		const watcherWas = overlayWatcher();
-		if (watcherKey(ctx, data, thinkingPanelOpen())) {
-			// watcher presence changed: thinking's height must follow
-			if (overlayWatcher() !== watcherWas && thinkingPanelOpen()) remountThinking();
-			return { consume: true };
-		}
+
 		return undefined;
 	});
 }
 
-/** Model for the bottom bar; catalog rates are the pre-bill fallback. */
-function setModel(model: ExtensionContext["model"]): void {
+export function setModel(model: ExtensionContext["model"]): void {
 	if (!model) {
 		state.model = undefined;
 		return;
