@@ -157,11 +157,15 @@ export function setThinking(content: string): void {
 
 /**
  * Ctrl+T opens/closes the panel through a global input hook (pi reserves the
- * shortcut for extensions, so registerShortcut is not an option). Wire a caller
- * (session layout or a user command) to make the panel reachable.
+ * shortcut for extensions, so registerShortcut is not an option). The hook is
+ * bound per session — session_start rebinds over the previous one, and it dies
+ * with the session on shutdown.
  */
-export function bindThinkingToggle(ctx: ExtensionContext): () => void {
-	const unbind = ctx.ui.onTerminalInput((data) => {
+let unbindHook: (() => void) | undefined;
+
+export function bindThinkingToggle(ctx: ExtensionContext): void {
+	unbindHook?.();
+	unbindHook = ctx.ui.onTerminalInput((data) => {
 		if (!ZEUS.enabled) return undefined;
 		if (matchesKey(data, "ctrl+t")) {
 			if (thinkingPanelOpen()) closeThinkingPanel();
@@ -172,6 +176,11 @@ export function bindThinkingToggle(ctx: ExtensionContext): () => void {
 
 		return undefined;
 	});
-	return unbind;
+}
+
+/** Release the input hook — the bound session context is going away. */
+export function unbindThinkingToggle(): void {
+	unbindHook?.();
+	unbindHook = undefined;
 }
 

@@ -15,7 +15,7 @@ import { priceRequest } from "../billing";
 import { readBill, restore } from "../store";
 import { modelRef, onRefined } from "./billing";
 import { clearBusy, clearNoticeTimer } from "../ui/notifier";
-import { closeThinkingPanel } from "../ui/thinking";
+import { bindThinkingToggle, closeThinkingPanel, unbindThinkingToggle } from "../ui/thinking";
 
 export function zSessionStart(pi: ExtensionAPI, ctx: ExtensionContext) {
 	// rebuild the persisted record before anything reads it — in every mode
@@ -34,8 +34,13 @@ export function zSessionStart(pi: ExtensionAPI, ctx: ExtensionContext) {
 	refreshContext(ctx, pi);
 
 	if (pi.getFlag("minimal-zeus")) ZEUS.minimal = true;
-	if (ZEUS.enabled) installZLayout(ctx);
-	else restoreDefaultLayout(ctx);
+	if (ZEUS.enabled) {
+		installZLayout(ctx);
+		bindThinkingToggle(ctx);
+	} else {
+		restoreDefaultLayout(ctx);
+		unbindThinkingToggle();
+	}
 
 	void checkUpdate();
 }
@@ -57,5 +62,6 @@ export function zSessionCompact(pi: ExtensionAPI, ctx: ExtensionContext) {
 export function zSessionShutdown() {
 	clearNoticeTimer();
 	clearBusy();
+	unbindThinkingToggle();
 	closeThinkingPanel();
 }
