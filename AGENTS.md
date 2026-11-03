@@ -1,233 +1,218 @@
 # AGENTS.md — working on zeus
 
-This is the guide for agents and developers tweaking the repo. For what zeus
-*does*, read README.md. Nothing here requires a build step: pi loads these
-TypeScript files directly (jiti), so an edit is one `/reload` away.
+For agents and developers. README.md says what zeus *does*; this says how it works and how not to
+break it. Nothing here requires a build step: pi loads the TypeScript directly (jiti), so an edit is
+one `/reload` away.
 
-## Mental model
+## What zeus is
 
-Zeus is three daemons with strictly separated powers. **atlas** renders and
-never computes. **athena** computes and never renders. **hestia** persists and
-understands nothing of what it stores. Whoever has a power, only that one has it.
+A pi package: **one extension** (`extensions/zeus/` — the skin and the metering), two **agent specs**
+(`extensions/synths/`), one **skill** (`skills/handoff/`), one **theme** (`themes/`). The manifest is
+`package.json`: `pi.extensions` / `pi.skills` / `pi.themes` are globs relative to the package root;
+the `pi-package` keyword lists it in pi's gallery; installs from
+`git:github.com/The-Robin-Hood/zeus`.
+
+The `@earendil-works/*` packages are `peerDependencies: "*"` — pi provides them at runtime. Never
+install copies as dependencies.
+
+## Mental model — three layers, strict
 
 ```
-extensions/atlas/    TUI: bars, thinking panel, naming, notices
-extensions/athena/   pricing + all cost math (types.ts: the BillRecord contract)
-extensions/hestia/   the single session record (`zeus-data`) + its event API
-extensions/hephaestus/  the forge: worker specs + the runner + the master⇄slave wire
-skills/              plain pi skills
-themes/              JSON themes
+ui/* + helpers/*    render. Read state, format strings, compute NOTHING about money.
+billing.ts          the only file that multiplies tokens by rates.
+store.ts            persist. Merge sections into one record, append, rebuild. Understands nothing
+                    of what it keeps.
 ```
 
-## The rules (keep these, break nothing else)
+`state.ts` is the shared mutable scratchpad between render passes. It is process memory: `/new`
+reuses the process, so every flow must zero what it seeds (see `clearMirror`). `types.ts` is the
+contract layer (type-only, importable from anywhere).
 
-1. **One extension = one concern** in `extensions/<daemon>/`. Inside a daemon,
-   **one file per concern** — don't grow a god-file, add a file.
-2. **Widget/status keys are `<daemon>:*`** and must never collide
-   (see `config.ts` → `KEY`).
-3. **Persistence goes through hestia.** A daemon that needs durable state
-   extends the `zeus-data` record with its own section — never a parallel
-   record type. The daemon owns its section's *shape*; hestia stores it
-   opaquely.
-4. **Seed on `hestia:restored`, never `session_start`.** Hestia rebuilds the
-   record inside `session_start`, then emits `hestia:restored` — that ordering
-   is guaranteed no matter how pi ordered extension loading.
-5. **All math lives in athena.** atlas reads athena's record and mirrors it.
-   If you're formatting currency in atlas, fine; if you're multiplying tokens
-   by a rate outside athena, wrong file.
-6. **A command is for the human, a tool is for the model.** If the agent is
-   supposed to do it, register a tool (`pi.registerTool`); if only the human
-   does it, register a command (`pi.registerCommand`). The forge's verbs
-   (spawn/wait/intervene/kill) are tools; the human keeps `/halt` and `/allow`.
-7. Last write on the branch wins; everything is appends; nothing survives
-   except through hestia.
+The division of labor is the invariant: **if you're multiplying by a rate outside `billing.ts`,
+you're in the wrong file**. Formatting a price in `ui/` is fine; computing one is not.
 
-## atlas — file map
+## The flows
+
+### Session lifecycle
+
+```
+session_start (handlers/session.ts)
+  1. store.restore(ctx)  — FIRST, in every mode, before anything reads a section
+  2. tui only after: counts, model, context, install layout, bind Ctrl+T
+  3. clearMirror(), then applyRecord(readBill()) — idx the persisted record into the bar
+  4. void checkUpdate()  — off the render path
+```
+
+`session_shutdown`: unbind hooks, clear notice/busy timers, close the thinking panel.
+`session_compact`: bill with `usage: undefined` (below) and refresh the context dashboard.
+
+### Billing (the one flow worth memorizing)
+
+```
+message_end with usage
+  → handlers/billing.zMessageEnd
+  → billing.priceRequest(pi, ctx, usage, modelRef)
+      - snapshot = sumHistory(ctx)   full rescan of session entries
+      - record = buildRecord(usage, model, snapshot)
+      - store.writeSection(BILL_SECTION, record)   → pi.appendEntry("zeus-data", …)
+  → ui/data.applyRecord(record) mirrors it into render state
+  → refreshContext + requestRender
+```
+
+- A `message_end` **without** usage writes nothing (no zero records).
+- **Compaction bills with `usage: undefined`** and prices nothing itself — the totals rescan absorbs
+  the compaction call's cost by construction.
+- **OpenRouter refinement:** the routed upstream rides every stream chunk
+  (`provider_stream_event` → `captureHost`). First bill uses catalog rates, kicks off one
+  `/endpoints` fetch per model id per process, and the landed rates rewrite the record in place —
+  **reusing the original snapshot**, so a request persisting in between cannot double-count. Cache
+  key is `modelId@host`.
+- In print mode (`-p`) the refine may land after exit; the catalog-rate record stands. Expected.
+- Cache writes are never billed as cost; totals track them separately.
+
+### Naming
+
+First user message (`handlers/input.ts`, guarded by `namingInFlight` + a zero user-message count) or
+`/zeus-rename` → `helpers/sessionName.generateSessionName`: digest the tail of user/assistant text,
+ask the namer model (`SESSION_NAMER` in config, `openrouter/free`), `pi.setSessionName`, notice,
+busy spinner around the call.
+
+### Thinking panel (`ui/thinking.ts`)
+
+Reasoning streams through `message_update` (`thinking_delta`/`thinking_end`) into
+`state.thinkingText` — an append buffer capped at the tail (`THINKING.maxChars`). The transcript
+copy is suppressed by a markdown transformer in `handlers/thinking.ts`, so the panel is the only
+view. `Ctrl+T` (a global input hook — pi reserves the shortcut for extensions) toggles a
+non-capturing top-right overlay. The body renders through pi-tui's `Markdown` with the active
+theme's `md*` tokens (via `getMarkdownTheme()`); a parse failure falls back to plain
+`wrapTextWithAnsi` so a broken stream can never close the panel. Newest line wins; page keys through
+the input hook (consumed only while visible), wheel through `handleMouse` to the tail of the buffer.
+Scroll position clamps against content that shrinks (`setThinking` on `thinking_end` replaces the
+streamed buffer).
+
+## File map
+
+### Root (`extensions/zeus/`)
 
 | File | Owns |
 |------|------|
-| `config.ts` | Every switch, key, and tunable. Edit here first; it's the control panel. |
-| `brand.ts` | Logo, `BAR_ROWS = 5`, bar dimensions. |
-| `bar.ts` | Top bar rendering + the overlay/spacer trick (see gotchas). Exports `TOP_BAR_ROWS`. |
-| `layout.ts` | Slot install/restore (`header`, `footer`, widgets, editor), footer line, `rightAlign`. |
-| `context.ts` | Context-window dashboard (right column of the bar). `RIGHT_WIDTH = 33`. |
-| `data.ts` | Skill/extension counts, pi update check, athena-record mirror into `state`. |
-| `naming.ts` | Digest building + `pickName` (namer model call). |
-| `notify.ts` | Self-clearing notices (`atlasNotify`) + busy spinner (`busyStart`/`clearBusy`). |
-| `thinking.ts` | The Ctrl+T reasoning panel: buffer, wrap, scroll, overlay lifecycle. |
-| `watcher.ts` | The Ctrl+F tmux agent panel: a **roster** of the sessions on the bus (hephaestus's `bus.ts` — atlas runs no `tmux` itself). Shares the right column with thinking stacked — thinking top, watcher docked above the footer (thinking re-mounts on watcher open/close since overlay options are static). Read-only — atlas never mutates the watcher; Ctrl+E opens the selected session in a new window of the user's own tmux, attached to the bus, so the master types into the worker's own pi. |
-| `state.ts` | Module-level mutable state shared across atlas files. |
-| `index.ts` | Wiring only: event handlers, commands, keybinding. No rendering. |
+| `index.ts` | Wiring only: event subscriptions, command/flag registration. No logic. |
+| `config.ts` | Every switch and tunable. Edit here first. |
+| `state.ts` | Module-level render state shared across files. |
+| `types.ts` | `BillRecord`, `Usage`, `ModelRef`, `ContextCategory`. Type-only module. |
+| `billing.ts` | All pricing math: rates, upstream refinement, totals. |
+| `store.ts` | The `zeus-data` record: restore, read, merge-append. |
+| `commands.ts` | `/zeus-view`, `/zeus-rename`, `/zeus-session`. |
 
-## hestia — the event API
+### `handlers/` — one file per event family
 
-The bus is synchronous, so events act as remote calls:
+| File | Owns |
+|------|------|
+| `session.ts` | `session_start` / `session_info_changed` / `session_compact` / `session_shutdown`. |
+| `billing.ts` | `message_end` wiring, `modelRef`, the refine callback. |
+| `input.ts` | `input` — the first-message naming trigger. |
+| `model.ts` | `model_select` / `thinking_level_select` → footer state. |
+| `thinking.ts` | Reasoning capture: deltas → buffer, run reset on `agent_start`, transcript suppression (markdown transformer). |
 
-| Event | Meaning |
-|-------|---------|
-| `hestia:read { daemon, cb }` | `cb(section \| undefined)` — read your section |
-| `hestia:write { daemon, data }` | merge + append + broadcast |
-| `hestia:changed { daemon, data }` | broadcast after every write |
-| `hestia:restored { daemons }` | after the `session_start` rebuild |
+### `ui/`
 
-## The billing flow (the one flow worth memorizing)
+| File | Owns |
+|------|------|
+| `layout.ts` | Install/restore for the whole layout. The switch board for `ZEUS.header/footer/minimal`. |
+| `header.ts` | Top bar overlay: logo, session, version, counts, tokens, cost + context column. |
+| `footer.ts` | Two-line footer; `BorderlessEditor` for the minimal layout. |
+| `thinking.ts` | The Ctrl+T reasoning panel. |
+| `data.ts` | Mirror only: persisted record → render state. No math. |
+| `notifier.ts` | Self-clearing notices + busy spinner. Widget keys `zeus:*` (see `KEY` in config). |
 
-```
-message_end (usage present)
-  → atlas emits athena:bill { usage, model }
-  → athena prices it: cached upstream rates → catalog rates (refined by one
-    OpenRouter endpoint fetch per model per session)
-  → athena computes totals, writes via hestia:write { daemon: "athena" }
-  → hestia:changed → atlas mirrors the record into the bar
-```
+### `helpers/`
 
-`session_compact` bills with `usage: undefined` so the totals absorb the
-compaction call itself. In print mode (`-p`), the async rate refine may not land
-before pi exits — the catalog-rate record stands. That's expected.
+| File | Owns |
+|------|------|
+| `context.ts` | Context-window dashboard: char/4 estimates per category, scaled to `ctx.getContextUsage()`'s real total. Recomputed after every charged message. |
+| `sessionName.ts` | Digest + namer model call. |
+| `skillsExtns.ts` | Counts installed skills/extensions for the header. |
+| `checkUpdate.ts` | npm release check for the header's update hint. Skipped with `PI_OFFLINE`. |
+| `utils.ts` | `padTo`, `formatTokens`, `getUserMessageCount`. |
 
-## Naming flow
+## Store contract
 
-- Auto: first user message only (`input` handler guards with
-  `state.namingInFlight` + `userMessageCount == 0`), by the namer model
-  (`NAMER` in `config.ts`, `openrouter/free`).
-- Manual: `/zeus-rename` — same `pickName`, wrapped in `busyStart` so the
-  spinner above the editor runs exactly as long as the call.
+- **One** custom entry type: `RECORD_KEY = "zeus-data"`, appended to pi's own session file. No
+  sidecar storage.
+- Sections are namespaced slices of one merged record; each write re-appends the whole merged
+  object; `restore()` replays the branch and the **last** entry wins per section.
+- `BILL_SECTION` is named `"athena"` — a historical name kept so sessions recorded before the
+  merge restore their history. **Never rename it, never rename shapes already persisted.** New
+  fields are fine; renamed fields orphans old sessions.
+- A section's *shape* belongs to its consumer; `store.ts` stores it opaquely.
 
-## TUI tricks and hard-won gotchas (pi-TUI, v1.3.0)
+## Hard-won pi / pi-tui gotchas
 
-These cost real time to learn. Don't re-derive them:
+These cost real time. Don't re-derive them.
 
-- **Pi has no pinned header.** Row 0 belongs to the scroll view. The top bar is
-  a **non-capturing overlay** anchored top-left, plus a spacer in the real
-  `header` slot tall enough that the transcript never slides under the bar.
-- **A focusable overlay owns the keyboard** — its `handleInput` starves the
-  editor. Keep UI panels `nonCapturing: true` and route keys through
-  `ctx.ui.onTerminalInput` (extension listeners run *before* the focused
-  component and may consume).
-- **Mouse dispatch ignores `nonCapturing`** — wheel events still reach an
-  overlay's `handleMouse`. Scroll the thinking panel this way.
-- **`compositeOverlays` slices overlay lines from the top** (`slice(0, maxHeight)`),
-  so a tail-following panel must render its bottom lines itself (that's why
-  `thinkingLines` keeps the newest wrapped lines).
-- **`registerShortcut` is skipped for keys pi has reserved** (`RESERVED_KEYBINDINGS_FOR_EXTENSION_CONFLICTS`).
-  Ctrl+T is on that list — hence the `onTerminalInput` handler.
-- **Watcher avoids Alt entirely** — pi reserves `alt+enter/q/up/v` and terminals steal more; watcher's Ctrl letters
-  (`e f j k`) are unclaimed by pi's keybindings (taken: `c d z s p l o t n g x v r`).
-  Watcher toggles Ctrl+F (roster open/close), Ctrl+J/K (move the cursor), Ctrl+E (open the selected session
-  in a new window, attached). Nothing else: the roster is the whole panel.
-- **Never scrape a pane's screen** — `tmux capture-pane` returns the whole TUI: pi's own chrome plus
-  (outside the forge) atlas's bar. A pane on the forge socket is already chrome-free (`atlas/index.ts`
-  skips the UI when `$TMUX` points at the watcher socket). The master's view of a worker is the wire
-  (hephaestus mail) or the live pane (Ctrl+E). Capture only if that changes.
-- **`registerMarkdownTransformer` returning `""`** is how atlas hides
-  `assistant-thinking` from the transcript while the panel shows it.
-- **Footer/header are real layout slots** — prefer them over overlays when the
-  content is chrome that should push content, not float.
+- **Reserved keys:** `registerShortcut` silently skips keys pi has reserved (`Ctrl+T` is one). Bind
+  global input hooks with `ctx.ui.onTerminalInput`; extension listeners run *before* the focused
+  component and may consume (`{ consume: true }`) — take only page-style keys so the editor keeps
+  typing and its own cursor motion.
+- **Overlay geometry:** `render(width)` receives the overlay's *resolved* width — a `"37%"` string
+  parses against the full terminal width, then clamps to margins. Margins shrink the available
+  **height** too: claim exactly the same row count your margin math implies, or `maxHeight` will
+  slice your overlay from the top and drop your bottom border.
+- **Never truncate a Markdown-rendered line.** pi-tui's `Markdown` pads every rendered line to the
+  width given, and `truncateToWidth` appends `...` whenever it actually cuts — truncating padded
+  lines puts `...` on every row. Render at (content width − prefix width) instead and frame
+  directly.
+- **`visible(w, h)`** on overlay options receives the **full terminal** width/height, not the
+  overlay's — that's how layout reacts to resizes.
+- **`nonCapturing` overlays** don't take the keyboard from the editor; mouse events reach
+  `handleMouse` regardless. Wheel scrolling a panel goes through `handleMouse`.
+- **`compositeOverlays` slices overlay lines from the top** (`slice(0, maxHeight)`): a
+  tail-following panel must render exactly `bodyRows` lines and its own bottom border.
+- **Focusable overlays own the keyboard** — keep panels `nonCapturing: true` unless they must
+  capture.
+- **Version-gap trap:** dev `node_modules` may hold an older pi-tui than the running pi bundles
+  (seen: 1.3.0 dev vs 1.5.0 runtime). Settle UI behavior questions against the **bundled** version
+  (`$(npm root -g)/@earendil-works/pi-coding-agent/node_modules/@earendil-works/pi-tui`), not the
+  local install.
+- **Theme tokens only:** `ctx.ui.theme.fg(...)` accepts semantic tokens (`accent`, `muted`, `dim`, …)
+  — never hex. Colors derived from data must be typed as token unions (see `ContextCategory` in
+  `types.ts`), never `string`.
+- **Modes:** billing runs in every mode; anything visual guards `ctx.mode !== "tui"` and bails.
 
-## Adding a daemon
+## Synths (`extensions/synths/`)
 
-1. `extensions/<name>/index.ts` with a default-exported `(pi: ExtensionAPI)`.
-2. One concern, one name, widget keys `<name>:*`.
-3. If it computes, it asks before it multiplies; if it persists, it gets a
-   `zeus-data` section and seeds on `hestia:restored`.
-4. Register it in `package.json` → `pi.extensions` (glob covers
-   `extensions/*/index.ts` already).
-5. Add it to the daemons tables in both this file and README.md.
+One machine-readable spec per agent persona (currently **vision**, orchestrator; **ultron**,
+adversarial reviewer). YAML frontmatter is the contract — `id`, `model.primary`, `reports_to`,
+`tools`, `permissions`; the markdown body is the prompt. These are **data**, not loaded code: the
+`pi.extensions` glob doesn't touch them (no `index.ts`), downstream run drivers read them. If a
+synth's reply is a review, it must carry a verdict field; if it reports `status: blocked` or
+`escalated`, the run stops instead of retrying.
 
-## hephaestus — the forge
+## Adding things
 
-Worker specs, the batch runner, and the live wire to a fleet of slave pi panes.
-It IS a loaded extension now: `index.ts` picks the session's role from where it
-runs — inside a `zeus`-socket pane = slave (guard + mail reporter); anywhere
-else = dispatcher (`/dispatch`, `/allow`, `/halt` + event waiters).
-
-- `crew/*.md` — one machine-readable spec per worker (vision = implementer,
-  ultron = reviewer). The YAML frontmatter is the contract the runner reads:
-  `id` (the spec key, e.g. `agent.vision`), `model.primary` (implementer and
-  reviewer must be **different vendors**), `tier`, `reports_to`, `tools`,
-  `permissions`. The markdown body is the prompt. `spec.ts` is the only reader
-  (`bun run extensions/hephaestus/spec.ts` self-checks it). A reviewer's reply
-  must carry `verdict: approve|reject`; a `status: blocked|escalated` reply
-  stops the loop instead of retrying.
-- `run.ts` — `bun run extensions/hephaestus/run.ts "<task>" [--attempts N] [--implement-model M] [--review-model M] [--resume <dir>]`.
-  Clean-tree guard → implement (tools from the pi-durable registry) → `git diff HEAD` → review (no tools, diff-only)
-  → verdict gate. Crucially NOT `pi -p` subprocesses: the state machine is durable — transcripts, tool calls and
-  submissions live in pi-durable's storage inside the run dir, every submit uses a stable requestId, so a killed run
-  (kill -9 included) resumes exactly where it stopped via `--resume`. Rejects feed the reviewer's blocking reasons
-  into the next attempt; the loop cap bounds spend. Models resolve via pi's `ModelRuntime` (auth.json + models.json).
-  Artifacts under `.factory/runs/` (gitignored): `spec.yaml`, one diff + review per attempt, `usage.json`, final
-  `status`.
-- `config.ts` — the control plane: slave model, guarded tools, pump delay. The
-  forge and the watcher share one bus (WATCHER.socket = `zeus`).
-- `bus.ts` — **the only file in the repo that runs `tmux`**. One owner for the
-  socket: `panes` (roster), `spawnSession`, `killSession`, `hasSession`,
-  `sendKeys` (the only way in), `signal`/`waitFor` (the mail wake-up),
-  `localServer` + `attachWindow` (a window on the user's own tmux, attached to
-  the bus). Atlas's watcher imports it — the watcher is a view over the bus.
-- `wire.ts` — the protocol on top of the bus. Downlink: `send-keys` (work is
-  typed into the slave's editor). Uplink: mail files `.factory/mail/<agent>/*.json` plus a
-  `tmux wait-for -S mail:<agent>` signal; the dispatcher waits on that with a
-  DETACHED child, so an ask breaks any wait in milliseconds and pi's loop never
-  blocks. `$TMUX` is `<socket>,<pid>,<pane>` — compare only the socket path.
-- `guard.ts` — worker side: blocks guarded tools (`bash/edit/write`) until the
-  dispatcher approves, posts `ask` mail, reports `idle` on every turn end.
-  Approvals are TURN-BASED: block → the model ends its turn → the dispatcher
-  sends `forge:allow <tool>` as a message → the retry passes. Agent specs must
-  instruct workers to end their turn when blocked, not retry mid-turn.
-  A permit covers exactly ONE call (a duplicate approval changes nothing), and
-  a blocked turn's closing notice is NOT posted as `idle` — it is a stop, not an
-  answer, and a stale notice would be read as one.
-- `tools.ts` — **the model-facing surface**: `forge_dispatch`, `forge_wait`,
-  `forge_intervene`, `forge_kill`. A slash command is a human affordance; a
-  tool is what the model can call. `forge_wait` blocks until the worker's next
-  mail and returns it in full (the model's own cursor over the append-only
-  mailbox, so the notices and the model both see every message).
-- `control.ts` — the human side: notices for what a worker said, a real
-  `ctx.ui.confirm` dialog for what it needs (the verdict goes back over the
-  wire as `forge:allow` / `forge:deny`, and the model is woken if it gave up
-  waiting), plus the two commands a human keeps: `/halt`, `/allow`.
-- The runner never merges. Verdicts are suggestions; the human is the gate
-  that matters.
-- Adding a worker: copy an agent spec, change `model:` and the body; the
-  runner picks it up via its frontmatter.
+- **A handler:** new file in `handlers/`, one event family, wire it in `index.ts`, guard mode for
+  anything visual.
+- **A UI piece:** one file in `ui/`, installed via `layout.ts`, uninstalled in
+  `restoreDefaultLayout` (idempotent — toggling `/zeus-view` runs both directions at runtime).
+- **A command:** human affordances go in `commands.ts` (`pi.registerCommand`). If the *agent* should
+  invoke it, it's a tool (`pi.registerTool`), not a command.
+- **A tunable:** `config.ts`. Nothing else holds switches.
 
 ## Verifying changes
 
 ```bash
-bun build extensions/atlas/index.ts --target=node --external '@earendil-works/*' --outdir=/tmp/zeusbuild
+# types — the repo has no tsconfig; check the touched files + their importers
+bun x tsc --noEmit --strict --target es2022 --module esnext --moduleResolution bundler \
+  --allowImportingTsExtensions --skipLibCheck extensions/zeus/index.ts
+
+# build
+bun build extensions/zeus/index.ts --target=node --external '@earendil-works/*' --outdir=/tmp/zeusbuild
 ```
 
-There is no unit test suite. The `tsc` check (strict) currently passes with no
-errors in the daemons — keep it that way. Quick check after edits:
-
-```bash
-cd /tmp/zeuscheck && npx tsc --noEmit -p tsconfig.json 2>&1 | rg zeus/extensions
-```
-
-The forge has a smoke test instead — it drives the real bus and a real worker
-(it makes two cheap model calls, and cleans up after itself):
-
-```bash
-bun run extensions/hephaestus/smoke.ts            # bus + worker + guard
-bun run extensions/hephaestus/smoke.ts --offline  # tmux mechanics only, no model
-```
-
-It covers the bus (spawn/list/type/kill), a worker's reply over the mail bus,
-and the guard round trip: blocked → asked → approved → retried.
-
-`ctx.ui.theme.fg(...)` only accepts semantic tokens (`accent`, `muted`,
-`dim`, …) — never hex strings. If you need a colored value from data, type it
-as a token union (see `ContextCategory` in `state.ts`), never as `string`.
-
-## Package mechanics
-
-`package.json` is a pi package manifest: `pi.extensions/skills/themes` control
-what an install delivers (globs, relative to package root); the
-`@earendil-works/*` packages are `peerDependencies: "*"` — pi-provided modules
-must never be installed copies. The `pi-package` keyword lists it in the pi
-gallery. `auth.json`, `sessions/`, `log.txt` and friends are gitignored.
+No unit test suite; `-p` (print mode) is the smoke test for billing without a TUI. Manual pass after
+edits: `/reload` in a running pi → `/zeus-view` twice (restore must be idempotent) → send one
+message → `/zeus-session` — totals must match pi's own spend, then `Ctrl+T` shows styled reasoning.
 
 ## Known gaps
 
-- None currently. The package installs from
-  `git:github.com/The-Robin-Hood/zeus` (remote pushed, MIT LICENSE included).
+- None currently.
