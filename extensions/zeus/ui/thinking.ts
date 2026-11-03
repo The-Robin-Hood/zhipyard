@@ -5,7 +5,8 @@
  * `THINKING.minTermWidth`; follows the newest line, pages back on wheel/page keys.
  */
 import type { ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
-import { matchesKey, truncateToWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
+import { getMarkdownTheme } from "@earendil-works/pi-coding-agent";
+import { Markdown, matchesKey, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { THINKING, HEADER_ROWS, ZEUS } from "../config.ts";
 import { state } from "../state.ts";
 import { padTo } from "../helpers/utils.ts";
@@ -14,29 +15,50 @@ function frame(theme: Theme, content: string, width: number): string {
 	return theme.fg("border", "│") + padTo(content, Math.max(0, width - 2)) + theme.fg("border", "│");
 }
 
+/** Markdown renderer for the panel body; follows the pi theme's md* tokens. */
+let md: Markdown | undefined;
+
 function thinkingLines(theme: Theme, width: number): string[] {
-	const total = Math.max(3, state.termHeight - HEADER_ROWS - THINKING.bottomReserve - 2);
+	// The overlay's available height mirrors our margin (top: HEADER_ROWS + 2, bottom:
+	// bottomReserve) — claim exactly that, or maxHeight clips our bottom border off.
+	const total = Math.max(3, state.termHeight - (HEADER_ROWS + 2) - THINKING.bottomReserve);
 	const bodyRows = total - 2;
 	const inner = Math.max(1, width - 2);
+	// Content = " " + line; markdown pads its lines to the width given, so render at
+	// inner - 1 and never truncate — truncateToWidth would stamp "..." on every row.
+	const contentW = Math.max(1, inner - 1);
 
 	const text = state.thinkingText.replace(/\s+$/, "");
-	const wrapped = text ? wrapTextWithAnsi(text, inner) : [];
+	let wrapped: string[] = [];
+	if (text) {
+		try {
+			md ??= new Markdown("", 0, 0, getMarkdownTheme());
+			md.setText(text);
+			wrapped = md.render(contentW);
+		} catch {
+			wrapped = wrapTextWithAnsi(text, contentW); // half-written markdown must never close the panel
+		}
+	}
 
 	state.thinkingBodyRows = bodyRows;
 	state.thinkingMaxScroll = Math.max(0, wrapped.length - bodyRows);
 	const scroll = Math.min(state.thinkingScroll, state.thinkingMaxScroll);
 	const shown = wrapped.slice(Math.max(0, wrapped.length - scroll - bodyRows), wrapped.length - scroll);
 
-	const body = shown.map((line) => frame(theme, " " + truncateToWidth(line, inner - 1), width));
+	const body = shown.map((line) => frame(theme, " " + line, width));
 	while (body.length < bodyRows) {
 		const placeholder = body.length === 0 && !text ? theme.fg("dim", " waiting for thinking ") : "";
 		body.push(frame(theme, placeholder, width));
 	}
 
 	const label = scroll > 0 ? ` thinking ↑${scroll} ` : " thinking ";
-	const top = theme.fg("border", "╭") + theme.fg("muted", label) + theme.fg("border", "─".repeat(Math.max(0, width - label.length - 2)) + "╮");
+	const top = [
+		theme.fg("border", "╭"),
+		theme.fg("muted", label),
+		theme.fg("border", "─".repeat(Math.max(0, width - label.length - 2)) + "╮"),
+	].join("");
 	const bottom = theme.fg("border", "╰" + "─".repeat(Math.max(0, width - 2)) + "╯");
-	return [truncateToWidth(top, width), ...body, truncateToWidth(bottom, width)];
+	return [top, ...body, bottom];
 }
 
 /** Panel overlay lifecycle: mounted (with its scroll unbind) or closed. */
