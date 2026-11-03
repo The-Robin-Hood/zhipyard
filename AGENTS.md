@@ -1,16 +1,17 @@
-# AGENTS.md — working on zeus
+# AGENTS.md — working on zhipyard
 
-For agents and developers. README.md says what zeus *does*; this says how it works and how not to
-break it. Nothing here requires a build step: pi loads the TypeScript directly (jiti), so an edit is
-one `/reload` away.
+For agents and developers. The repo is **zhipyard**; **zeus** is its main extension (the layout and
+metering — hence `zeus:*` widget keys, `/zeus-*` commands, `--minimal-zeus`). README.md says what the
+factory *does*; this says how it works and how not to break it. Nothing here requires a build step:
+pi loads the TypeScript directly (jiti), so an edit is one `/reload` away.
 
-## What zeus is
+## What zhipyard is
 
 A pi package: **one extension** (`extensions/zeus/` — the skin and the metering), two **agent specs**
-(`extensions/synths/`), one **skill** (`skills/handoff/`), one **theme** (`themes/`). The manifest is
-`package.json`: `pi.extensions` / `pi.skills` / `pi.themes` are globs relative to the package root;
-the `pi-package` keyword lists it in pi's gallery; installs from
-`git:github.com/The-Robin-Hood/zeus`.
+(`extensions/synths/` — the workers), one **skill** (`skills/handoff/`), one **theme** (`themes/`).
+The manifest is `package.json`: `pi.extensions` / `pi.skills` / `pi.themes` are globs relative to the
+package root; the `pi-package` keyword lists it in pi's gallery; installs from
+`git:github.com/The-Robin-Hood/zhipyard`.
 
 The `@earendil-works/*` packages are `peerDependencies: "*"` — pi provides them at runtime. Never
 install copies as dependencies.

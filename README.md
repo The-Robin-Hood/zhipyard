@@ -1,7 +1,8 @@
-# zeus
+# zhipyard
 
-A skin for [pi](https://github.com/earendil-works/pi-coding-agent): a clean screen that also shows
-what the model is thinking and what it costs you.
+A tiny software factory for [pi](https://github.com/earendil-works/pi-coding-agent): the `zeus`
+extension draws a clean screen that shows what the model is thinking and what it costs you, and the
+`synths` are ready-made worker personas.
 
 Made for [OpenRouter](https://openrouter.ai) — one key, every model, switch whenever you like.
 zeus meters whatever you run, request by request.
@@ -40,7 +41,7 @@ Costs are persisted inside pi's own session file — no sidecar database, nothin
 ## Install
 
 ```bash
-pi install git:github.com/The-Robin-Hood/zeus
+pi install git:github.com/The-Robin-Hood/zhipyard
 ```
 
 Pi picks up the extension, the skill and the theme. Pick a model with `/model`; zeus prices whatever

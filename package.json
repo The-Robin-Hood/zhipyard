@@ -1,7 +1,7 @@
 {
-  "name": "zeus",
+  "name": "zhipyard",
   "version": "1.0.0",
-  "description": "A skin and software factory for pi",
+  "description": "A tiny software factory for pi",
   "license": "MIT",
   "keywords": [
     "pi-package"
