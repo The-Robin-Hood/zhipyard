@@ -1,8 +1,9 @@
 /* Context-window dashboard, rendered inline in the bar's right column */
 
 import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
-import { ContextCategory, state } from "../state";
+import { state } from "../state";
 import { formatTokens, padTo } from "./utils";
+import { ContextCategory } from "../types";
 
 export const CONTEXT_DASHBOARD_WIDTH = 33;
 const BAR_CELLS = 6;

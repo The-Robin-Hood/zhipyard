@@ -30,3 +30,9 @@ export interface BillRecord {
 	totalCacheWriteToken: number;
 	totalCost: number;
 }
+
+export interface ContextCategory {
+	label: string;
+	value: number;
+	color: "muted" | "dim" | "success" | "accent" | "borderMuted";
+};

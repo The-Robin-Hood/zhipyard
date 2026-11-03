@@ -1,11 +1,5 @@
-export type ContextCategory = {
-	label: string;
-	value: number;
-	color: "muted" | "dim" | "success" | "accent" | "borderMuted";
-};
-
 /** Module-level mutable state shared between modules. */
-import type { BillRecord } from "./types.ts";
+import type { BillRecord, ContextCategory } from "./types.ts";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { TUI } from "@earendil-works/pi-tui";
 
