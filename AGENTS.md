@@ -145,6 +145,8 @@ streamed buffer).
 - `BILL_SECTION` is named `"athena"` — a historical name kept so sessions recorded before the
   merge restore their history. **Never rename it, never rename shapes already persisted.** New
   fields are fine; renamed fields orphans old sessions.
+- `UI_SECTION` ("iris") holds the skin's choices — currently `themeAdopted`, the once-only
+  marker for claiming `ZEUS.theme`. Renaming it re-claims the user's theme; same rule.
 - A section's *shape* belongs to its consumer; `store.ts` stores it opaquely.
 
 ## Hard-won pi / pi-tui gotchas

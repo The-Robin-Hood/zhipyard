@@ -35,7 +35,7 @@ export function zSessionStart(pi: ExtensionAPI, ctx: ExtensionContext) {
 
 	if (pi.getFlag("minimal-zeus")) ZEUS.minimal = true;
 	if (ZEUS.enabled) {
-		installZLayout(ctx);
+		installZLayout(pi, ctx);
 		bindThinkingToggle(ctx);
 	} else {
 		restoreDefaultLayout(ctx);

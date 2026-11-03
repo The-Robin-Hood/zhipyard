@@ -5,6 +5,7 @@ export const ZEUS = {
 	header: true,
 	footer: true,
 	minimal: false,
+	theme: "catppuccin-mocha",
 };
 
 export const HEADER_ROWS = 5;

@@ -9,12 +9,14 @@
  */
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import type { BillRecord } from "./types.ts";
+import type { BillRecord, SkinRecord } from "./types.ts";
 
 /** Custom-entry type under which the merged record is appended. */
 export const RECORD_KEY = "zeus-data";
 /** Section billing writes under. Named for the old daemon so old sessions restore. */
 export const BILL_SECTION = "athena";
+/** Section the skin's choices persist under (Iris — the rainbow, colors). New name: additive, safe. */
+export const UI_SECTION = "iris";
 
 // section name -> its slice of the merged record
 const sections = new Map<string, unknown>();
@@ -35,6 +37,11 @@ export function restore(ctx: ExtensionContext): number {
 /** The persisted bill, or undefined when nothing was billed yet. */
 export function readBill(): BillRecord | undefined {
 	return sections.get(BILL_SECTION) as BillRecord | undefined;
+}
+
+/** The skin's persisted choices, or {} before the first adoption. */
+export function readSkin(): SkinRecord {
+	return (sections.get(UI_SECTION) as SkinRecord) ?? {};
 }
 
 /** Merge one section and append the merged record to the session. */
