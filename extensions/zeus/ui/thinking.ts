@@ -10,29 +10,12 @@ import { THINKING, HEADER_ROWS, ZEUS } from "../config.ts";
 import { state } from "../state.ts";
 import { padTo } from "../helpers/utils.ts";
 
-/** One framed row: left border, padded content, right border. */
-const frame = (theme: Theme, content: string, width: number): string => {
-	const inner = Math.max(0, width - 2);
-	return theme.fg("border", "│") + padTo(content, inner) + theme.fg("border", "│");
-};
-
-/** Top border carrying the title, and how far back the view is scrolled. */
-function topBorder(theme: Theme, width: number, scroll: number): string {
-	const label = scroll > 0 ? ` thinking ↑${scroll} ` : " thinking ";
-	const line =
-		theme.fg("border", "╭") +
-		theme.fg("muted", label) +
-		theme.fg("border", "─".repeat(Math.max(0, width - label.length - 2)) + "╮");
-	return truncateToWidth(line, width);
+function frame(theme: Theme, content: string, width: number): string {
+	return theme.fg("border", "│") + padTo(content, Math.max(0, width - 2)) + theme.fg("border", "│");
 }
 
-/**
- * The panel: title border, the tail of the buffered reasoning, bottom border.
- * exactly that many rows; alone, thinking fills the column (newest lines win).
- */
-export function thinkingLines(theme: Theme, width: number): string[] {
-	const termHeight = state.termHeight || 24;
-	const total = Math.max(3, termHeight - HEADER_ROWS - THINKING.bottomReserve);
+function thinkingLines(theme: Theme, width: number): string[] {
+	const total = Math.max(3, state.termHeight - HEADER_ROWS - THINKING.bottomReserve - 2);
 	const bodyRows = total - 2;
 	const inner = Math.max(1, width - 2);
 
@@ -42,49 +25,48 @@ export function thinkingLines(theme: Theme, width: number): string[] {
 	state.thinkingBodyRows = bodyRows;
 	state.thinkingMaxScroll = Math.max(0, wrapped.length - bodyRows);
 	const scroll = Math.min(state.thinkingScroll, state.thinkingMaxScroll);
-	const end = Math.max(0, wrapped.length - scroll);
-	const shown = wrapped.slice(Math.max(0, end - bodyRows), end);
+	const shown = wrapped.slice(Math.max(0, wrapped.length - scroll - bodyRows), wrapped.length - scroll);
 
-	const body = shown.map((line) => frame(theme, " " + truncateToWidth(line, Math.max(0, inner - 1)), width));
+	const body = shown.map((line) => frame(theme, " " + truncateToWidth(line, inner - 1), width));
 	while (body.length < bodyRows) {
 		const placeholder = body.length === 0 && !text ? theme.fg("dim", " waiting for thinking ") : "";
 		body.push(frame(theme, placeholder, width));
 	}
 
-	const bottom = truncateToWidth(theme.fg("border", "╰" + "─".repeat(Math.max(0, width - 2)) + "╯"), width);
-	return [topBorder(theme, width, scroll), ...body, bottom];
+	const label = scroll > 0 ? ` thinking ↑${scroll} ` : " thinking ";
+	const top = theme.fg("border", "╭") + theme.fg("muted", label) + theme.fg("border", "─".repeat(Math.max(0, width - label.length - 2)) + "╮");
+	const bottom = theme.fg("border", "╰" + "─".repeat(Math.max(0, width - 2)) + "╯");
+	return [truncateToWidth(top, width), ...body, truncateToWidth(bottom, width)];
 }
 
+/** Panel overlay lifecycle: mounted (with its scroll unbind) or closed. */
 let closePanel: (() => void) | undefined;
-
-/** True while the panel overlay is mounted. */
-export function thinkingPanelOpen(): boolean {
-	return closePanel !== undefined;
-}
-
 let unbindScroll: (() => void) | undefined;
 
-/**
- * Mount the panel as a non-capturing top-right overlay at `THINKING.width`.
- * so the editor keeps the keyboard: scrolling goes through the global input
- * listener below, the wheel through `handleMouse`.
- */
-export function installThinkingPanel(ctx: ExtensionContext): void {
+function teardownPanel(): void {
+	closePanel = undefined;
+	unbindScroll?.();
+	unbindScroll = undefined;
+	state.thinkingVisible = false;
+}
+
+/** Open the panel: a non-capturing top-right overlay; the editor keeps the
+ * keyboard — page keys go through the global input hook, the wheel through
+ * handleMouse. */
+function installThinkingPanel(ctx: ExtensionContext): void {
 	if (closePanel) return;
-	const scrollTo = (next: number): void => {
-		state.thinkingScroll = Math.max(0, Math.min(state.thinkingMaxScroll, next));
+	const scroll = (lines: number): void => {
+		state.thinkingScroll = Math.max(0, Math.min(state.thinkingMaxScroll, state.thinkingScroll + lines));
 		state.tui?.requestRender();
 	};
-	const scrollBy = (lines: number): void => scrollTo(state.thinkingScroll + lines);
-	// Runs before the focused component; only page keys are taken, so typing and
-	// the editor's own up/down/home/end keep working.
+
 	unbindScroll = ctx.ui.onTerminalInput((data) => {
 		if (!state.thinkingVisible) return undefined;
 		const page = Math.max(1, state.thinkingBodyRows - 1);
-		if (matchesKey(data, "pageUp") || matchesKey(data, "ctrl+pageUp")) scrollBy(page);
-		else if (matchesKey(data, "pageDown") || matchesKey(data, "ctrl+pageDown")) scrollBy(-page);
-		else if (matchesKey(data, "ctrl+home")) scrollTo(Number.MAX_SAFE_INTEGER);
-		else if (matchesKey(data, "ctrl+end")) scrollTo(0);
+		if (matchesKey(data, "pageUp") || matchesKey(data, "ctrl+pageUp")) scroll(page);
+		else if (matchesKey(data, "pageDown") || matchesKey(data, "ctrl+pageDown")) scroll(-page);
+		else if (matchesKey(data, "ctrl+home")) scroll(Number.MAX_SAFE_INTEGER);
+		else if (matchesKey(data, "ctrl+end")) scroll(-Number.MAX_SAFE_INTEGER);
 		else return undefined;
 		return { consume: true };
 	});
@@ -98,7 +80,7 @@ export function installThinkingPanel(ctx: ExtensionContext): void {
 					invalidate() {},
 					handleMouse(event) {
 						if (event.type !== "wheel" || !event.wheelDelta) return undefined;
-						scrollBy(-event.wheelDelta);
+						scroll(-event.wheelDelta);
 						return { handled: true };
 					},
 				};
@@ -108,7 +90,7 @@ export function installThinkingPanel(ctx: ExtensionContext): void {
 				overlayOptions: {
 					anchor: "top-right",
 					width: THINKING.width,
-					margin: { top: HEADER_ROWS, bottom: THINKING.bottomReserve },
+					margin: { top: HEADER_ROWS+2, bottom: THINKING.bottomReserve },
 					maxHeight: "100%",
 					nonCapturing: true,
 					visible: (width: number, height: number) => {
@@ -119,48 +101,28 @@ export function installThinkingPanel(ctx: ExtensionContext): void {
 				},
 			},
 		)
-		.catch(() => {
-			closePanel = undefined;
-			unbindScroll?.();
-			unbindScroll = undefined;
-		});
+		.catch(teardownPanel);
 }
 
-/** Close the panel overlay, if it is open. */
 export function closeThinkingPanel(): void {
 	closePanel?.();
-	closePanel = undefined;
-	state.thinkingVisible = false;
-	unbindScroll?.();
-	unbindScroll = undefined;
+	teardownPanel();
 }
 
-/** A new run starts: the panel shows only this run's reasoning, from the top. */
 export function beginThinkingRun(): void {
 	state.thinkingText = "";
 	state.thinkingScroll = 0;
 }
 
-/** Append a streamed reasoning delta, keeping the buffer bounded to its tail. */
 export function appendThinking(delta: string): void {
 	const next = state.thinkingText + delta;
 	state.thinkingText = next.length > THINKING.maxChars ? next.slice(next.length - THINKING.maxChars) : next;
 }
 
-/** Authoritative content once the block ends. */
 export function setThinking(content: string): void {
 	state.thinkingText = content;
 }
 
-
-
-
-/**
- * Ctrl+T opens/closes the panel through a global input hook (pi reserves the
- * shortcut for extensions, so registerShortcut is not an option). The hook is
- * bound per session — session_start rebinds over the previous one, and it dies
- * with the session on shutdown.
- */
 let unbindHook: (() => void) | undefined;
 
 export function bindThinkingToggle(ctx: ExtensionContext): void {
@@ -168,7 +130,7 @@ export function bindThinkingToggle(ctx: ExtensionContext): void {
 	unbindHook = ctx.ui.onTerminalInput((data) => {
 		if (!ZEUS.enabled) return undefined;
 		if (matchesKey(data, "ctrl+t")) {
-			if (thinkingPanelOpen()) closeThinkingPanel();
+			if (closePanel) closeThinkingPanel();
 			else installThinkingPanel(ctx);
 			state.tui?.requestRender();
 			return { consume: true };
@@ -178,7 +140,6 @@ export function bindThinkingToggle(ctx: ExtensionContext): void {
 	});
 }
 
-/** Release the input hook — the bound session context is going away. */
 export function unbindThinkingToggle(): void {
 	unbindHook?.();
 	unbindHook = undefined;
