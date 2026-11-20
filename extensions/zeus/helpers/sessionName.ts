@@ -4,7 +4,7 @@ import { truncateToWidth } from "@earendil-works/pi-tui";
 import { SESSION_NAMER } from "../config";
 
 /** Plain text of a message, for both string and block content. */
-function messageText(message: unknown): string {
+export function messageText(message: unknown): string {
 	const content = (message as { content?: unknown })?.content;
 	if (typeof content === "string") return content;
 	if (!Array.isArray(content)) return "";
@@ -29,6 +29,20 @@ function contextDigest(ctx: ExtensionContext, maxChars = 2000): string {
 	}
 	const joined = parts.join("\n");
 	return joined.length > maxChars ? joined.slice(-maxChars) : joined;
+}
+
+/** Every message on the branch, as text plus a token estimate (chars / 4, the usual rule). */
+export function conversationSize(ctx: ExtensionContext): { user: number; chars: number } {
+	let user = 0;
+	let chars = 0;
+	for (const entry of ctx.sessionManager.getBranch()) {
+		if (entry.type !== "message") continue;
+		const role = (entry.message as { role?: string }).role;
+		if (role !== "user" && role !== "assistant") continue;
+		if (role === "user") user++;
+		chars += messageText(entry.message).trim().length;
+	}
+	return { user, chars };
 }
 
 export async function generateSessionName(
@@ -62,7 +76,12 @@ export async function generateSessionName(
 			],
 		});
 		const line = messageText(result).trim().split("\n")[0] ?? "";
-		const title = line.replace(/^["'`]+|["'`]+$/g, "").trim();
+		// Answers sometimes arrive fenced or labelled ("Title: …"); both would go into the session name verbatim.
+		const title = line
+			.replace(/^\s*(?:title|name)\s*:\s*/i, "")
+			.replace(/^(?:\*\*|__)?|(?:\*\*|__)$/g, "")
+			.replace(/^["'`]+|[("'`]+$/g, "")
+			.trim();
 
 		if (!title) return { err: "Empty title", name: "" };
 

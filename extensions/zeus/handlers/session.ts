@@ -18,6 +18,10 @@ import { clearBusy, clearNoticeTimer } from "../ui/notifier";
 import { bindThinkingToggle, closeThinkingPanel, unbindThinkingToggle } from "../ui/thinking";
 
 export function zSessionStart(pi: ExtensionAPI, ctx: ExtensionContext) {
+	// module state survives /new, so per-session flags reset here, before any mode guard
+	state.sawSessionInput = false;
+	state.namingInFlight = false;
+	state.sessionGeneration++;
 	// rebuild the persisted record before anything reads it — in every mode
 	restore(ctx);
 	if (ctx.mode !== "tui") return;

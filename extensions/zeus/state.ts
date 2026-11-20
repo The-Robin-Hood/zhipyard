@@ -15,6 +15,9 @@ export const state = {
 		}
 		| undefined,
 	thinking: undefined as string | undefined,
+	frontlinerMode: undefined as
+		| { mode: string | undefined; pinned: string | undefined; reason: string }
+		| undefined,
 	thinkingText: "",
 	termHeight: 0,
 	thinkingVisible: false,
@@ -40,6 +43,10 @@ export const state = {
 	pricing: undefined as { input: number; output: number; cache: number; label: string } | undefined,
 	last: undefined as BillRecord | undefined,
 	namingInFlight: false,
+	/** A turn started during this session, so its `inputs` came into an empty conversation. */
+	sawSessionInput: false,
+	/** Bumped by `session_start`. A naming answer from a replaced session must not touch this one. */
+	sessionGeneration: 0,
 
 	/*notify.ts*/
 	noticeTimer: undefined as ReturnType<typeof setTimeout> | undefined,
