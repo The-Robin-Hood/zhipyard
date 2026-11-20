@@ -3,7 +3,8 @@ import { zSessionCompact, zSessionInfoChanged, zSessionShutdown, zSessionStart }
 import zCmdRegister from "./commands";
 import { zMessageEnd } from "./handlers/billing";
 import { zModelThinkLevelSelect } from "./handlers/model";
-import { zOnInput } from "./handlers/input";
+import { zFrontlinerMode } from "./handlers/mode";
+import { zOnAgentEnd, zOnInput } from "./handlers/input";
 import { zThinkingEvents } from "./handlers/thinking";
 import { captureHost } from "./billing.ts";
 
@@ -21,8 +22,10 @@ export default function zeus(pi: ExtensionAPI) {
 	pi.on("message_end", (event, ctx) => zMessageEnd(pi, event, ctx));
 
 	pi.on("input", (event, ctx) => zOnInput(pi, event, ctx));
+	pi.on("agent_end", (event, ctx) => zOnAgentEnd(pi, event, ctx));
 
 	zCmdRegister(pi);
 	zModelThinkLevelSelect(pi);
+	zFrontlinerMode(pi);
 	zThinkingEvents(pi);
 }

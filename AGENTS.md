@@ -7,8 +7,9 @@ pi loads the TypeScript directly (jiti), so an edit is one `/reload` away.
 
 ## What zhipyard is
 
-A pi package: **one extension** (`extensions/zeus/` — the skin and the metering), two **agent specs**
-(`extensions/synths/` — the workers), one **skill** (`skills/handoff/`), one **theme** (`themes/`).
+A pi package: **two extensions** (`extensions/zeus/` — the skin and the metering;
+`extensions/frontliner/` — the run posture), the **agent specs** and their loader
+(`extensions/synths/`), one **skill** (`skills/handoff/`), one **theme** (`themes/`).
 The manifest is `package.json`: `pi.extensions` / `pi.skills` / `pi.themes` are globs relative to the
 package root; the `pi-package` keyword lists it in pi's gallery; installs from
 `git:github.com/The-Robin-Hood/zhipyard`.
@@ -194,6 +195,28 @@ synth is AND why it is refused; `isDispatchable` filters); only unidentifiable f
 `bun extensions/synths/synth.check.ts` after touching the loader. If a synth's reply is a
 review, it must carry a verdict field; if it reports `status: blocked` or `escalated`, the run
 stops instead of retrying.
+
+## Frontliner (`extensions/frontliner/`)
+
+The run posture, independent of zeus: it owns the **tool roster**, the **system prompt**, and the
+**call gates**.
+
+- `roster.ts` replaces pi's active tools with its own list on `session_start` — deterministic;
+  whatever a package or flag loaded first is dropped.
+- `prompt/` builds the system prompt as **sections** on every `before_agent_start`, so a mode
+  switch patches sections instead of replacing the prompt (pi diffs them). Modes: chat (default),
+  planning, coding, tools, research, writing; `actions` is an extra *layer* attached by mode or by
+  signals (side effects / irreversible / untrusted content with the ability to act). Routing is
+  pin first (`/frontliner-mode`), keyword heuristic second — no model in the loop. Every decision
+  carries a reason and is emitted as a `frontliner:mode` event; zeus's footer mirrors it
+  (`zeus/handlers/mode.ts` — dynamic import; frontliner is a sibling, not a dependency).
+- `gates.ts` is the guard, two tiers: a static deny list decided in code (never delegated to the
+  classifier, never cleared by it) and a classifier judging `reversible` + `serves_task` for
+  everything else. Every failure mode fails closed; in `-p` a clearly reversible call runs logged
+  instead of asking nobody. `approved` caches one user yes per command/path, per process.
+
+Commands: `/frontliner` (status), `/frontliner-mode` (pin/auto), `/frontliner-guard` (toggle the
+whole guard for this run — process memory, re-seeded from `FRONTLINER.guard` on start).
 
 ## Adding things
 

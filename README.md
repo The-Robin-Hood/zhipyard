@@ -30,10 +30,11 @@ Start `pi --minimal-zeus` to skip the header and footer, or flip the switches in
 ## What's in the box
 
 ```
-extensions/zeus/     the skin and the metering
-extensions/synths/   agent personas + their loader/precheck: an orchestrator, a skeptical reviewer
-skills/handoff/      /handoff for passing work to a fresh agent
-themes/              catppuccin-mocha
+extensions/zeus/       the skin and the metering
+extensions/frontliner/ the run posture: tool roster, routed prompt, call gates
+extensions/synths/     agent personas + their loader/precheck: an orchestrator, a skeptical reviewer
+skills/handoff/        /handoff for passing work to a fresh agent
+themes/                catppuccin-mocha
 ```
 
 Costs are persisted inside pi's own session file — no sidecar database, nothing extra to back up.

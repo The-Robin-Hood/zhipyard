@@ -18,7 +18,8 @@ function footerLine(theme: Theme, width: number): string[] {
 
 	const cwd = state.cwd ? theme.fg("accent", pwd) : "";
 	const model = state.model?.name ? theme.fg("text", state.model.name) : "";
-	const thinking = state.thinking ? theme.fg("muted", `thinking: ${state.thinking}`) : "";
+	const thinking = state.thinking ? theme.fg("muted", `thinking:${state.thinking}`) : "";
+	const frontlinerMode = state.frontlinerMode?.mode ? theme.fg("muted", `| fMode:${state.frontlinerMode.mode}`) : "";
 
 	const rates = state.pricing ?? state.model?.rates;
 	const pricing =
@@ -26,12 +27,16 @@ function footerLine(theme: Theme, width: number): string[] {
 			? theme.fg("dim", ` $${rates.input.toFixed(2)}/M  $${rates.output.toFixed(2)}/M`)
 			: "";
 
-	const row = (left: string, right: string): string =>
-		left && right
+	const row = (left: string, ...rightParts: string[]): string => {
+		const right = rightParts.filter(Boolean).join("  ");
+		return left && right
 			? left.concat(rightAlign(right, Math.max(0, width - visibleWidth(left))))
 			: left || right;
+	};
 
-	return [row(model, cwd), row(thinking, pricing)];
+	const bottomLFooter = frontlinerMode ? `${thinking} ${frontlinerMode}` : thinking;
+
+	return [row(model, cwd), row(bottomLFooter, pricing)];
 }
 
 class BorderlessEditor extends CustomEditor {
