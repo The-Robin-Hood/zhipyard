@@ -22,7 +22,9 @@ export const FRONTLINER = {
  */
 export const ROSTER = {
 	own: true,
-	keep: ["read", "bash", "edit", "write", "grep", "find", "ls"],
+	// codemode registers inactive (`defaultActive: false`); listing it here is the activation —
+	// no `--tools +codemode` flag needed.
+	keep: ["read", "bash", "edit", "write", "grep", "find", "ls", "codemode"],
 	drop: [] as string[],
 };
 
