@@ -31,7 +31,7 @@ Start `pi --minimal-zeus` to skip the header and footer, or flip the switches in
 
 ```
 extensions/zeus/     the skin and the metering
-extensions/synths/   two ready agent personas: an orchestrator, a skeptical reviewer
+extensions/synths/   agent personas + their loader/precheck: an orchestrator, a skeptical reviewer
 skills/handoff/      /handoff for passing work to a fresh agent
 themes/              catppuccin-mocha
 ```

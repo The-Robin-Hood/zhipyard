@@ -184,12 +184,16 @@ These cost real time. Don't re-derive them.
 
 ## Synths (`extensions/synths/`)
 
-One machine-readable spec per agent persona (currently **vision**, orchestrator; **ultron**,
-adversarial reviewer). YAML frontmatter is the contract — `id`, `model.primary`, `reports_to`,
-`tools`, `permissions`; the markdown body is the prompt. These are **data**, not loaded code: the
-`pi.extensions` glob doesn't touch them (no `index.ts`), downstream run drivers read them. If a
-synth's reply is a review, it must carry a verdict field; if it reports `status: blocked` or
-`escalated`, the run stops instead of retrying.
+The run driver for persona specs plus the specs themselves. Each spec is one machine-readable
+persona (currently **vision**, orchestrator; **ultron**, adversarial reviewer) under `specs/`:
+YAML frontmatter is the contract — `id`, `model.primary`, `reports_to`, `tools`, `permissions`;
+the markdown body is the prompt. `synth.ts` is the loader and precheck: on `session_start` it
+parses every spec and emits diagnostics — shape, tool names against the known set, routing
+targets, reply envelope. Readable-but-broken specs stay in the roster (precheck can show what a
+synth is AND why it is refused; `isDispatchable` filters); only unidentifiable files drop. Run
+`bun extensions/synths/synth.check.ts` after touching the loader. If a synth's reply is a
+review, it must carry a verdict field; if it reports `status: blocked` or `escalated`, the run
+stops instead of retrying.
 
 ## Adding things
 
