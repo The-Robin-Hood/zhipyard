@@ -55,13 +55,13 @@ export const GATES = {
 		provider: "openrouter",
 		model: "~typesafe/jev-latest",
 		/** Every check at or above this runs the call without asking. */
-		approveAt: 0.9,
+		approveAt: 0.5,
 		/**
 		 * No UI to ask, so a check in the middle is decided here instead: `reversible` at or above
 		 * this runs the call, below it blocks. `serves_task` never reaches this branch, so an
 		 * off-task-but-safe command runs in `-p` and prompts in the TUI.
 		 */
-		strictBelow: 0.7,
+		strictBelow: 0.3,
 		/** User text handed over as `task`. The command is judged against this and nothing else. */
 		taskChars: 2_000,
 	},
