@@ -51,9 +51,16 @@ function selectedToolLines(snippets: Record<string, string>, selected: string[])
 	return selected.filter((name) => snippets[name] !== undefined).map((name) => `${name}: ${snippets[name]}`);
 }
 
-/** Only the guidelines of tools that are actually active; an inactive tool's rules would misdirect. */
+/**
+ * Only the guidelines of tools that are actually active; an inactive tool's rules would misdirect.
+ * `toolGuidelines` is keyed by pi's whole registry, so membership has to be checked against the
+ * active list rather than assumed to match it (`powershell`, for one, is not in the roster).
+ */
 function toolRules(guidelines: Record<string, string[]>, selected: string[]): string[] {
-	return selected.flatMap((name) => guidelines[name] ?? []);
+	const active = new Set(selected);
+	return Object.entries(guidelines)
+		.filter(([name]) => active.has(name))
+		.flatMap(([, bullets]) => bullets);
 }
 
 /** Skills arrive as a rendered block; the builder takes one too. */

@@ -77,8 +77,16 @@ message_end with usage
 
 First user message (`handlers/input.ts`, guarded by `namingInFlight` + a zero user-message count) or
 `/zeus-rename` → `helpers/sessionName.generateSessionName`: digest the tail of user/assistant text,
-ask the namer model (`SESSION_NAMER` in config, `openrouter/free`), `pi.setSessionName`, notice,
-busy spinner around the call.
+ask the namer models (`SESSION_NAMER.models` in config), `pi.setSessionName`, notice, busy spinner
+around the call.
+
+**Naming is a fallback chain, not a single call.** Free OpenRouter models draw from a shared upstream
+pool and 429 under load — measured at 1-in-6 and worse in bursts. The failure does not throw:
+`complete()` returns `stopReason: "error"` with empty `content`, so a caller that only checks the
+text sees an empty title and cannot say why. Each model is tried in order, an errored or empty reply
+advances to the next, and only when all are exhausted does the user get a message
+(`/zeus-rename` retries). Adding a model means measuring it on the *title* prompt: chat-capable is
+not the same test (`inclusionai/ling-3.2-flash:free` answers "ok" and never produces a title).
 
 ### Thinking panel (`ui/thinking.ts`)
 
@@ -266,7 +274,17 @@ bun x tsc --noEmit --strict --target es2022 --module esnext --moduleResolution b
 
 # build
 bun build extensions/zeus/index.ts --target=node --external '@earendil-works/*' --outdir=/tmp/zeusbuild
+
+# checks — no framework, plain assertions, exit non-zero on failure
+bun extensions/synths/synth.check.ts
+bun extensions/zeus/invariants.check.ts
 ```
+
+`invariants.check.ts` pins the constraints that would otherwise live only in a comment and break
+silently: the frozen persisted section names, `toolGuidelines` reaching the rules section, signal
+escalation, and a personality being unable to claim authority. When you find a comment that says
+"must" or "never", that file is where it gets a test — verify a new case fails before the fix and
+passes after, or it is testing nothing.
 
 No unit test suite; `-p` (print mode) is the smoke test for billing without a TUI. Manual pass after
 edits: `/reload` in a running pi → `/zeus-view` twice (restore must be idempotent) → send one
