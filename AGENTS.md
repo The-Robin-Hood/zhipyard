@@ -7,9 +7,10 @@ pi loads the TypeScript directly (jiti), so an edit is one `/reload` away.
 
 ## What zhipyard is
 
-A pi package: **two extensions** (`extensions/zeus/` — the skin and the metering;
-`extensions/frontliner/` — the run posture), the **agent specs** and their loader
-(`extensions/synths/`), one **skill** (`skills/handoff/`), one **theme** (`themes/`).
+A pi package: **four extensions** (`extensions/zeus/` — the skin and the metering;
+`extensions/frontliner/` — the run posture; `extensions/inqloop/` — the ask tool;
+`extensions/synths/` — the agent specs and their loader), one **skill** (`skills/handoff/`),
+one **theme** (`themes/`).
 The manifest is `package.json`: `pi.extensions` / `pi.skills` / `pi.themes` are globs relative to the
 package root; the `pi-package` keyword lists it in pi's gallery; installs from
 `git:github.com/The-Robin-Hood/zhipyard`.
@@ -154,6 +155,13 @@ streamed buffer).
 
 These cost real time. Don't re-derive them.
 
+- **Tool guidelines arrive as `toolGuidelines`, not `promptGuidelines`.** In `before_agent_start`,
+  `systemPromptOptions.toolGuidelines` is the `name → bullets` map; `promptGuidelines` is a flat
+  array pi leaves empty for extensions to append to. Reading only the latter drops **every** tool's
+  "use X for Y" rule (`read`, `edit`, `write` included) without an error. A tool with
+  `promptGuidelines` set can look wired-up and still be invisible to the model — confirm by dumping
+  the `rules` section, not by reading the tool's registration.
+
 - **Reserved keys:** `registerShortcut` silently skips keys pi has reserved (`Ctrl+T` is one). Bind
   global input hooks with `ctx.ui.onTerminalInput`; extension listeners run *before* the focused
   component and may consume (`{ consume: true }`) — take only page-style keys so the editor keeps
@@ -196,6 +204,25 @@ synth is AND why it is refused; `isDispatchable` filters); only unidentifiable f
 review, it must carry a verdict field; if it reports `status: blocked` or `escalated`, the run
 stops instead of retrying.
 
+## InqLoop (`extensions/inqloop/`)
+
+The model's way to put a form to the user instead of guessing: single-select, multiselect, several
+questions as tabs, and a "Type something" row on any question so an option list never traps them.
+A **tool** named `inqloop`, not a command — the agent decides when to ask.
+
+- `index.ts` registers the tool and owns the schema. Registered in **every** mode: `pi` can load a
+  package headless and interactive in one process, so registration is not a mode decision. Outside
+  `tui` the call returns a sentence telling the model to ask in prose and continue.
+- `ui.ts` is the component, handed to `ctx.ui.custom()`. ↑↓ move, Enter answers (multiselect:
+  confirms and advances), Space toggles, Tab/←→ hops tabs. Renders into the resolved width; the two
+  border rules are the only full-width lines, so no line is ever padded or truncated.
+- `form.ts` is shape and defaults (`normalize`, `summarize`). `config.ts` holds the tunables and the
+  per-call limits.
+
+**The roster trap:** frontliner's `ROSTER.own` drops any tool it does not name, so `inqloop` must be
+in `ROSTER.keep` in `extensions/frontliner/config.ts` or the model never sees it. Its guidelines ride
+the tool-guideline path described under the gotchas below — check them there, not in `index.ts`.
+
 ## Frontliner (`extensions/frontliner/`)
 
 The run posture, independent of zeus: it owns the **tool roster**, the **system prompt**, and the
@@ -225,7 +252,9 @@ whole guard for this run — process memory, re-seeded from `FRONTLINER.guard` o
 - **A UI piece:** one file in `ui/`, installed via `layout.ts`, uninstalled in
   `restoreDefaultLayout` (idempotent — toggling `/zeus-view` runs both directions at runtime).
 - **A command:** human affordances go in `commands.ts` (`pi.registerCommand`). If the *agent* should
-  invoke it, it's a tool (`pi.registerTool`), not a command.
+  invoke it, it's a tool (`pi.registerTool`), not a command — `extensions/inqloop/` is the worked
+  example, including how a tool declares itself to the model (`description`, `promptSnippet`,
+  `promptGuidelines`).
 - **A tunable:** `config.ts`. Nothing else holds switches.
 
 ## Verifying changes

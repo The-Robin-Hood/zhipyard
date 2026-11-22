@@ -13,6 +13,7 @@ zeus meters whatever you run, request by request.
 - Live costs — what each request cost and what the session adds up to. Close a session, reopen it later, the numbers are still there.
 - A thinking panel (`Ctrl+T`) that shows the model's reasoning as styled markdown, scrollable while it streams.
 - Sessions named for you, from their content.
+- A model that asks instead of guessing: the `inqloop` tool puts a real form to you — one question or several as tabs, single pick or multiselect, and a "Type something" row so a short option list is never a dead end.
 - One switch to get pi's default look back: `/zeus-view`.
 
 ## Commands
@@ -32,6 +33,7 @@ Start `pi --minimal-zeus` to skip the header and footer, or flip the switches in
 ```
 extensions/zeus/       the skin and the metering
 extensions/frontliner/ the run posture: tool roster, routed prompt, call gates
+extensions/inqloop/    the ask tool: forms the model puts to you mid-run
 extensions/synths/     agent personas + their loader/precheck: an orchestrator, a skeptical reviewer
 skills/handoff/        /handoff for passing work to a fresh agent
 themes/                catppuccin-mocha
