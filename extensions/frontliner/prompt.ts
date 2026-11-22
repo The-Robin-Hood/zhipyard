@@ -19,7 +19,14 @@ export function installPrompt(pi: ExtensionAPI): void {
 			personality: PROMPT.personality,
 			...piOptions({
 				toolLines: selectedToolLines(options.toolSnippets ?? {}, options.selectedTools),
-				rules: [...PROMPT.rules, ...options.promptGuidelines],
+				// Per-tool guidance reaches pi as `toolGuidelines` (name -> bullets); `promptGuidelines`
+				// is the flat field pi leaves empty for extensions to append to. Read both — dropping
+				// the first silences every built-in tool's "use X for Y" rule.
+				rules: [
+					...PROMPT.rules,
+					...toolRules(options.toolGuidelines ?? {}, options.selectedTools),
+					...options.promptGuidelines,
+				],
 				contextFiles: options.contextFiles,
 				skills: skillBlock(options.skills),
 				cwd: options.cwd,
@@ -42,6 +49,11 @@ export function installPrompt(pi: ExtensionAPI): void {
 /** `name: description` lines for the tools the model can actually call. */
 function selectedToolLines(snippets: Record<string, string>, selected: string[]): string[] {
 	return selected.filter((name) => snippets[name] !== undefined).map((name) => `${name}: ${snippets[name]}`);
+}
+
+/** Only the guidelines of tools that are actually active; an inactive tool's rules would misdirect. */
+function toolRules(guidelines: Record<string, string[]>, selected: string[]): string[] {
+	return selected.flatMap((name) => guidelines[name] ?? []);
 }
 
 /** Skills arrive as a rendered block; the builder takes one too. */
