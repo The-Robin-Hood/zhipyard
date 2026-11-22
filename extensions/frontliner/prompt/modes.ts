@@ -109,6 +109,10 @@ export function literalBodies(bodies: Partial<Record<Mode, string>>): BodySource
     return (mode) => bodies[mode];
 }
 
+// pi renders sections itself (`options.sections = …` is diffed against what the model already has),
+// so this module never builds a prompt string. Keeping a renderer here would be a second
+// implementation of ordering that pi already owns.
+
 /**
  * File-backed bodies. `load` is injected so this module stays import-free:
  *   const bodies = fileBodies((f) => readFileSync(new URL(f, import.meta.url), "utf8"));

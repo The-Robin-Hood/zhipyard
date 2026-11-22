@@ -76,7 +76,8 @@ export function withPersonality(sections: Sections, profile: PersonalityProfile 
     const body = buildPersonality(profile);
     const next: Sections = { ...sections };
     if (body === undefined) {
-        // Keep the key only if it was already there, so `diffSections` still emits the removal.
+        // Keep the key only if it was already there: pi diffs the section map, and an explicit
+        // `undefined` is what tells it to drop a section that used to be present.
         if ("personality" in next) next.personality = undefined;
         return next;
     }

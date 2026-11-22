@@ -1,4 +1,3 @@
-import { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { visibleWidth } from "@earendil-works/pi-tui";
 
 export const padTo = (s: string, w: number): string =>
@@ -10,9 +9,3 @@ export const formatTokens = (n: number | null | undefined) => {
 	if (n >= 1_000) return (n / 1_000).toFixed(1) + "K";
 	return n.toString();
 };
-
-export function getUserMessageCount(ctx: ExtensionContext): number {
-	return ctx.sessionManager
-		.getBranch()
-		.filter((entry) => entry.type === "message" && entry.message.role === "user").length;
-}

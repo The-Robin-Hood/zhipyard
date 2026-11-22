@@ -6,7 +6,6 @@
  * switch a section patch instead of a prompt rebuild.
  */
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { buildSections, type BuildOptions } from "./build.ts";
 import { fileBodies, type BodySource, type Mode } from "./modes.ts";
 import type { PersonalityProfile } from "./personality.ts";
@@ -68,8 +67,4 @@ export function piOptions(options: {
 		skills: options.skills,
 		cwd: options.cwd,
 	};
-}
-
-export function sourceDir(): string {
-	return fileURLToPath(HERE);
 }

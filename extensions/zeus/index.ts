@@ -10,7 +10,6 @@ import { captureHost } from "./billing.ts";
 
 export default function zeus(pi: ExtensionAPI) {
 	pi.registerFlag("minimal-zeus", { type: "boolean", default: false });
-	
 
 	pi.on("session_start", (_event, ctx) => zSessionStart(pi, ctx));
 	pi.on("session_info_changed", (_event) => zSessionInfoChanged(_event));

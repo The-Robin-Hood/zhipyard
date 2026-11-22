@@ -137,22 +137,8 @@ export function buildSystemPrompt(options: BuildOptions): string {
 }
 
 // ---------------------------------------------------------------------------------------------
-// ADAPTER — pi
-//
-// pi's `buildSystemPrompt` takes flat options and its own tool snippets. Structurally compatible:
-// section names are deliberately the same, because pi reserves `preamble`, `tools`, `rules`, `docs`,
-// `addendum`, `project_context`, `skills` and `cwd` for itself.
-//
-//   import { buildSystemPromptSections, diffSystemPromptSections } from "<pi>/system-prompt";
-//   import { route, fileBodies, buildSections, render } from "./build.ts";
-//
-//   const bodies = fileBodies((f) => readFileSync(new URL(f, import.meta.url), "utf8"));
-//   const decision = route({ text: userMessage, pinned: pinnedMode, signals: { sideEffects: true } });
-//   const next = buildSections({ route: decision, bodies, personality: ROBIN, cwd, toolLines, rules });
-//
-//   // Mid-conversation switch: send the patch, don't replace the prompt.
-//   const patch = diffSections(previousSections, next);
-//
-// `routeHeuristic` fires only on unambiguous structure; `pinned` is the escape hatch the user
-// always has.
+// The seam to pi is `prompt.ts`: it builds the section map, assigns it to
+// `systemPromptOptions.sections`, and lets pi diff it. Section names are deliberately pi's own
+// (`preamble`, `tools`, `rules`, `docs`, `addendum`, `project_context`, `skills`, `cwd`) so a
+// mode switch patches the prompt instead of replacing it.
 // ---------------------------------------------------------------------------------------------

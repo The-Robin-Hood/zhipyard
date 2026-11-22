@@ -58,7 +58,6 @@ function nameNow(pi: ExtensionAPI, ctx: ExtensionContext, digest?: string): void
 }
 
 export function zOnInput(pi: ExtensionAPI, event: InputEvent, ctx: ExtensionContext) {
-	// if (!ui) return; // slaves: no namer call, their name comes from /dispatch
 	const text = event.text?.trim();
 	if (!text || text.startsWith("/")) return;
 	if (state.namingInFlight || pi.getSessionName()) return;

@@ -1,9 +1,9 @@
 /**
- * synths — the run driver for the persona specs.
+ * synths — the loader for the persona specs.
  *
- * Base structure: load + validate `specs/*.md` once per session and hold the
- * result. No tools, no UI — dispatch, roster and escalation land in later
- * steps and read through `currentSynths()`.
+ * Loads and validates `specs/*.md` once per session and holds the result. This is the whole
+ * extension today: dispatch, roster and escalation are not built yet, so `currentSynths()` and
+ * `synthsOk()` are read by nothing. A consumer that appears later reads through them.
  */
 import * as fs from "node:fs";
 import { fileURLToPath } from "node:url";

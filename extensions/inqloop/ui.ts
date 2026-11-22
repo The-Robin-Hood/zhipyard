@@ -41,7 +41,7 @@ export function createForm({ questions, tui, theme, done }: Args) {
 	let typingFor: string | null = null;
 	let cached: string[] | undefined;
 
-	/** Drafd answers survive tab hops; `values` in insertion order of the picks. */
+	/** Draft answers survive tab hops; `values` in insertion order of the picks. */
 	const answers = new Map<string, Answer>();
 
 	const editorTheme: EditorTheme = {

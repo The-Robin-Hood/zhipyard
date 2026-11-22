@@ -35,7 +35,7 @@ export interface ContextCategory {
 	label: string;
 	value: number;
 	color: "muted" | "dim" | "success" | "accent" | "borderMuted";
-};
+}
 
 /** The skin's persisted choices, under the `iris` section of `zeus-data`. */
 export interface SkinRecord {
