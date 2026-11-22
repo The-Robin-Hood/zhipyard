@@ -35,11 +35,17 @@ export const FLUSH_KEY = "iris-flush";
 export const SESSION_NAMER = {
 	provider: "openrouter",
 	/**
-	 * `openrouter/free` was the original and no longer works: it is a meta-model that picks a free
-	 * target and answers with instructions instead of a title ("switch_mode\nstart_from_scratch…"),
-	 * which is not empty, so the naming code accepted it. Any small plain chat model will do.
+	 * Naming models, tried in order until one answers. Free OpenRouter models are served from a
+	 * shared upstream pool and return 429 under load — measured at 1-in-6 and worse in bursts — and
+	 * the failure arrives as `stopReason: "error"` with empty content, not a throw. One model is
+	 * therefore not enough.
+	 *
+	 * Ordered by measured success on the title prompt (4/4 for the first three, under load). Ranking
+	 * is not stable across models — `inclusionai/ling-3.2-flash:free` answered chat fine but never
+	 * produced a title, so "responds" and "responds usefully" are different tests. Re-measure before
+	 * reordering.
 	 */
-	model: "openrouter/free",
+	models: ["nvidia/nemotron-3.5-lightning:free", "liquid/lfm-3-1.7b:free", "recursive/flint-v1.0:free", "openrouter/free"],
 	maxChars: 48,
 	/**
 	 * Naming waits for context. "hi" cannot be titled, and asking too early burns the one shot: pi

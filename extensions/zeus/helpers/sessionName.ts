@@ -45,23 +45,25 @@ export function conversationSize(ctx: ExtensionContext): { user: number; chars: 
 	return { user, chars };
 }
 
-export async function generateSessionName(
-	ctx: ExtensionContext,
-	digest: string | undefined,
-): Promise<{ err: string; name: string }> {
-	if (!digest) {
-		digest = contextDigest(ctx);
-		if (!digest) {
-			return { err: "Nothing to name yet", name: "" };
-		}
-	}
+/** Strip the wrappers a chat model sometimes adds ("Title: …", `**…**`, quotes). */
+function cleanTitle(text: string): string {
+	return (text.trim().split("\n")[0] ?? "")
+		.replace(/^\s*(?:title|name)\s*:\s*/i, "")
+		.replace(/^(?:\*\*|__)|(?:\*\*|__)$/g, "")
+		.replace(/^["'`]+|[("'`]+$/g, "")
+		.trim();
+}
 
-	const model = ctx.modelRegistry.getModelOfType(
-		"chat",
-		SESSION_NAMER.provider,
-		SESSION_NAMER.model,
-	);
-	if (!model) return { err: "No model found", name: "" };
+/**
+ * Ask one model for a title. `undefined` means no usable answer — a 429, a timeout or an empty
+ * reply all arrive that way (`complete` reports them as `stopReason: "error"` rather than throwing),
+ * so the caller advances to the next model instead of reporting a failure it cannot describe.
+ */
+async function askNamer(
+	ctx: ExtensionContext,
+	model: Parameters<typeof ctx.modelRegistry.complete>[0],
+	digest: string,
+): Promise<string | undefined> {
 	try {
 		const result = await ctx.modelRegistry.complete(model, {
 			messages: [
@@ -75,21 +77,38 @@ export async function generateSessionName(
 				},
 			],
 		});
-		const line = messageText(result).trim().split("\n")[0] ?? "";
-		// Answers sometimes arrive fenced or labelled ("Title: …"); both would go into the session name verbatim.
-		const title = line
-			.replace(/^\s*(?:title|name)\s*:\s*/i, "")
-			.replace(/^(?:\*\*|__)?|(?:\*\*|__)$/g, "")
-			.replace(/^["'`]+|[("'`]+$/g, "")
-			.trim();
-
-		if (!title) return { err: "Empty title", name: "" };
-
-		return {
-			name: truncateToWidth(title, SESSION_NAMER.maxChars),
-			err: "",
-		};
+		if ((result as { stopReason?: string }).stopReason === "error") return undefined;
+		const title = cleanTitle(messageText(result));
+		return title.length > 0 ? title : undefined;
 	} catch {
-		return { err: "Failed to generate title", name: "" };
+		return undefined;
 	}
+}
+
+export async function generateSessionName(
+	ctx: ExtensionContext,
+	digest: string | undefined,
+): Promise<{ err: string; name: string }> {
+	if (!digest) {
+		digest = contextDigest(ctx);
+		if (!digest) {
+			return { err: "Nothing to name yet", name: "" };
+		}
+	}
+
+	// Free models are rate-limited upstream in bursts; the first that answers wins.
+	let attempted = 0;
+	for (const id of SESSION_NAMER.models) {
+		const model = ctx.modelRegistry.getModelOfType("chat", SESSION_NAMER.provider, id);
+		if (!model) continue;
+		attempted++;
+		const title = await askNamer(ctx, model, digest);
+		if (title) return { name: truncateToWidth(title, SESSION_NAMER.maxChars), err: "" };
+	}
+
+	if (attempted === 0) return { err: "No model found", name: "" };
+	return {
+		err: `Naming models busy or rate-limited (${attempted} tried); /zeus-rename retries`,
+		name: "",
+	};
 }
