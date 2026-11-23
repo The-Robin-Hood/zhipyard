@@ -9,7 +9,7 @@ pi loads the TypeScript directly (jiti), so an edit is one `/reload` away.
 
 A pi package: **four extensions** (`extensions/zeus/` — the skin and the metering;
 `extensions/frontliner/` — the run posture; `extensions/inqloop/` — the ask tool;
-`extensions/synths/` — the agent specs and their loader), one **skill** (`skills/handoff/`),
+`extensions/spawn/` — one child agent, resolved from a profile), one **skill** (`skills/handoff/`),
 one **theme** (`themes/`).
 The manifest is `package.json`: `pi.extensions` / `pi.skills` / `pi.themes` are globs relative to the
 package root; the `pi-package` keyword lists it in pi's gallery; installs from
@@ -199,18 +199,66 @@ These cost real time. Don't re-derive them.
   `types.ts`), never `string`.
 - **Modes:** billing runs in every mode; anything visual guards `ctx.mode !== "tui"` and bails.
 
-## Synths (`extensions/synths/`)
+## Parking lot — synths (removed, not lost)
 
-The run driver for persona specs plus the specs themselves. Each spec is one machine-readable
-persona (currently **vision**, orchestrator; **ultron**, adversarial reviewer) under `specs/`:
-YAML frontmatter is the contract — `id`, `model.primary`, `reports_to`, `tools`, `permissions`;
-the markdown body is the prompt. `synth.ts` is the loader and precheck: on `session_start` it
-parses every spec and emits diagnostics — shape, tool names against the known set, routing
-targets, reply envelope. Readable-but-broken specs stay in the roster (precheck can show what a
-synth is AND why it is refused; `isDispatchable` filters); only unidentifiable files drop. Run
-`bun extensions/synths/synth.check.ts` after touching the loader. If a synth's reply is a
-review, it must carry a verdict field; if it reports `status: blocked` or `escalated`, the run
-stops instead of retrying.
+`extensions/synths/` was a loader (`synth.ts`, 233 lines) plus a precheck (`synth.check.ts`)
+validating two persona specs, **vision** (orchestrator) and **ultron** (contained adversarial
+critic). It was removed in favour of nothing: dispatch, roster and escalation were never built,
+nothing read `currentSynths()`/`synthsOk()`, and the specs named tools that exist nowhere
+(`forge_dispatch`, `forge_wait`, `forge_ask`, `synth_roster`). Philosophical gap in one file —
+a loader for a runtime that does not exist.
+
+Recover it with `git show <sha>:extensions/synths/synth.ts`; the removal commit is the one that
+deleted this section's predecessor. **Do not re-add the loader** unless dispatch is being built in
+the same change. The parts still worth reading before designing delegation:
+
+- vision's tool list (`read, find, grep, ls, forge_dispatch, forge_wait`) — the dispatch interface,
+  written down before the runtime.
+- The `reports_to` / `escalates_to` routing graph, validated cross-file at load time.
+- The `reply` envelope (`status: done | in_progress | blocked | escalated`) — the parent's rule
+  that a `blocked` or `escalated` reply stops the run instead of retrying.
+- ultron's guardrail set: adversary confined to a sandbox, no secrets, kill switch on any attempt
+  to widen its own access. Relevant the day something runs unattended.
+
+## Spawn (`extensions/spawn/`)
+
+One foreground child agent per call, resolved from a **profile** — no model chosen at run time. It
+is a dispatcher, not a runtime: no background runs, no status files, no retention, no resume.
+Anything that must outlive the parent turn is out of scope on purpose.
+
+```
+profiles.ts   the switchboard. `SPAWN.profiles[kind]` = { model, thinking, mode, tools, description }
+profiles.check.ts  the resolver's contract: loud miss, ceiling, rot-warning
+tool.ts       `spawn({ kind, task })` — createAgentSession, prompt, dispose
+childMode.ts  the env var carrying the kind's mode into the child's frontliner
+commands.ts   `/spawn-profiles` — read-only; the config file is the editor
+```
+
+**Resolution is a lookup with a deliberate miss.** `kind` → profile → `default` profile → parent
+model. An unknown `kind` is an *error naming the configured kinds*, never a silent fall-through: a
+typo must not quietly downgrade a `review` to general work on whatever model the parent was using.
+`model: "inherit"` is written explicitly; inheritance is never what happens by accident.
+
+**The kind is a schema enum**, built from the profile table at load. The model cannot invent a kind,
+the schema documents the choices, and the unknown-kind error path stops being reachable.
+
+**Thinking is bounded**, `SPAWN.thinkingCeiling`, because a level the model rejects fails at request
+time deep inside a run. Clamped at resolve, warned at validation.
+
+**Model names rot.** `validateProfiles` runs on every `session_start` against
+`ctx.modelRegistry.getAll()`: an unknown model is a *warning* naming the fallback, an undescribed
+profile is an *error* (the model cannot pick an undescribed kind). Same shape as the old synth
+diagnostics.
+
+**Mode inheritance is one line, in frontliner.** A child is a fresh process with its own frontliner
+runtime, so its router runs from scratch. The kind's `mode` travels as `ZHIPYARD_CHILD_MODE`, and
+`frontliner/state.ts` seeds `modeState.pinned` from it at module load. That is the *same* pin
+`/frontliner-mode` sets — inheritance is a pre-seeded pin, not a second routing path. Do not add a
+`mode` option to `createAgentSession`; there is none, and inventing a parallel path is how the two
+disagree.
+
+**Roster trap:** `spawn` must be in `ROSTER.keep` in `extensions/frontliner/config.ts` or frontliner
+drops it and the model never sees it. Same for any tool added later.
 
 ## InqLoop (`extensions/inqloop/`)
 
@@ -276,7 +324,7 @@ bun x tsc --noEmit --strict --target es2022 --module esnext --moduleResolution b
 bun build extensions/zeus/index.ts --target=node --external '@earendil-works/*' --outdir=/tmp/zeusbuild
 
 # checks — no framework, plain assertions, exit non-zero on failure
-bun extensions/synths/synth.check.ts
+bun extensions/spawn/profiles.check.ts
 bun extensions/zeus/invariants.check.ts
 ```
 

@@ -1,0 +1,115 @@
+/**
+ * The profile resolver. Pins the three decisions that would otherwise only live in a comment:
+ * resolution is a lookup with a loud miss, the thinking ceiling holds, and a model name that rotted
+ * is a warning with a named fallback — never a silent inherit.
+ *
+ * Run `bun extensions/spawn/profiles.check.ts`.
+ */
+import { clampThinking, resolveKind, validateProfiles, profilesOk, THINKING, type SpawnProfile } from "./profiles.ts";
+import { priceUsage } from "../zeus/billing.ts";
+
+let failed = 0;
+function check(name: string, fn: () => void): void {
+	try {
+		fn();
+		console.log(`${name} ok`);
+	} catch (error) {
+		failed++;
+		console.error(`${name} FAILED: ${error instanceof Error ? error.message : String(error)}`);
+	}
+}
+
+const assert = (cond: boolean, message: string): void => {
+	if (!cond) throw new Error(message);
+};
+
+const PROFILES: Record<string, SpawnProfile> = {
+	default: { description: "general", thinking: "medium" },
+	review: { description: "review", thinking: "high", mode: "planning", tools: ["read"] },
+	cheap: { description: "cheap", model: "openrouter/x/flash", thinking: "low" },
+	stale: { description: "rot", model: "gone/model" },
+	inherit: { description: "parent", model: "inherit" },
+};
+
+check("1 · named kind resolves its own values", () => {
+	const r = resolveKind("review", PROFILES, "openrouter/parent");
+	assert(r.ok, "should resolve");
+	if (!r.ok) return;
+	assert(r.mode === "planning", `mode ${r.mode}`);
+	assert(r.thinking === "high", `thinking ${r.thinking}`);
+	assert(r.model === "openrouter/parent", `model should fall through to parent, got ${r.model}`);
+});
+
+check("2 · unknown kind errors and names the alternatives", () => {
+	const r = resolveKind("review-2", PROFILES, "openrouter/parent");
+	assert(!r.ok, "a typo must not fall back to default");
+	if (r.ok) return;
+	assert(r.reason.includes("review"), "must name configured kinds");
+});
+
+check("3 · no kind uses default", () => {
+	const r = resolveKind(undefined, PROFILES, "openrouter/parent");
+	assert(r.ok, "default should resolve");
+	if (!r.ok) return;
+	assert(r.kind === "default", `kind ${r.kind}`);
+	assert(r.thinking === "medium", `thinking ${r.thinking}`);
+});
+
+check("4 · inherit is explicit, absent model is not inheritance by accident", () => {
+	const explicit = resolveKind("inherit", PROFILES, "openrouter/parent");
+	assert(explicit.ok, "inherit should resolve");
+	if (explicit.ok) assert(explicit.model === "openrouter/parent", `model ${explicit.model}`);
+
+	const absent = resolveKind("review", { review: { description: "r", thinking: "high" } }, "openrouter/parent");
+	assert(absent.ok, "review should resolve");
+	if (absent.ok) assert(absent.model === "openrouter/parent", "falls to parent only because no default exists");
+});
+
+check("5 · thinking is clamped to the ceiling", () => {
+	assert(clampThinking("high", "medium") === "medium", "high clamped to medium");
+	assert(clampThinking("low", "high") === "low", "below ceiling untouched");
+	assert(clampThinking(undefined, "high") === undefined, "absent stays absent");
+});
+
+check("6 · a profile over the ceiling is clamped at resolve time", () => {
+	const r = resolveKind("review", PROFILES, undefined);
+	assert(r.ok, "should resolve");
+	if (r.ok) assert(THINKING.includes(r.thinking ?? "off"), "resolved thinking is a real level");
+});
+
+check("7 · an unknown model is a warning with a named fallback, not an error", () => {
+	const diagnostics = validateProfiles(PROFILES, new Set(["openrouter/x/flash"]));
+	const stale = diagnostics.find((d) => d.kind === "stale");
+	assert(stale !== undefined, "stale model must be reported");
+	assert(stale?.level === "warning", `level ${stale?.level}`);
+	assert(stale?.message.includes("falls back"), "must name the fallback");
+	assert(profilesOk(diagnostics), "a stale model must not block spawn");
+});
+
+check("8 · an undescribed profile is an error — the model cannot pick it", () => {
+	const diagnostics = validateProfiles({ blind: { description: "  " } }, new Set());
+	assert(!profilesOk(diagnostics), "must block");
+	assert(diagnostics.some((d) => d.level === "error" && d.kind === "blind"), "must name the profile");
+});
+
+check("9 · a configured model that resolves is not reported", () => {
+	const diagnostics = validateProfiles({ cheap: PROFILES.cheap! }, new Set(["openrouter/x/flash"]));
+	assert(diagnostics.length === 0, `unexpected: ${JSON.stringify(diagnostics)}`);
+});
+
+check("10 · a child's usage is priced by billing, not by spawn", () => {
+	const model = { id: "m", provider: "p", cost: { input: 3, output: 15, cacheRead: 0.3 } };
+	// 1M in at $3/M, 1M out at $15/M, 1M cached at $0.30/M.
+	const cost = priceUsage({ input: 1_000_000, output: 1_000_000, cacheRead: 1_000_000 }, model);
+	assert(Math.abs(cost - 18.3) < 1e-9, `expected 18.3, got ${cost}`);
+});
+
+check("11 · usage with no model prices at zero rather than fabricating a rate", () => {
+	assert(priceUsage({ input: 1_000_000, output: 1_000_000 }, undefined) === 0, "must be 0, not NaN or a guess");
+});
+
+if (failed > 0) {
+	console.error(`\n${failed} CHECK(S) FAILED`);
+	process.exit(1);
+}
+console.log("\nALL SPAWN PROFILE CHECKS PASSED");

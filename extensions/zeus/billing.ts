@@ -145,6 +145,17 @@ function apply(input: number, output: number, cacheRead: number, rates: Rates): 
 	return (input * rates.input + output * rates.output + cacheRead * rates.cache) / 1e6;
 }
 
+/**
+ * Price usage that never reached this session's own entries — a spawned child's tokens.
+ *
+ * Exported so the only multiply-by-rate in the package stays in this file: `spawn` sums a child's
+ * usage from the child's session and asks here what it cost. Without a model the cost is zero, and
+ * the caller can say "cost unknown" rather than printing a fabricated number.
+ */
+export function priceUsage(usage: Usage, model: ModelRef | undefined): number {
+	return apply(usage.input ?? 0, usage.output ?? 0, usage.cacheRead ?? 0, resolveRates(model));
+}
+
 /** Sum billed usage over every session entry (requests, compaction, summaries). */
 function sumHistory(ctx: ExtensionContext): Totals {
 	const totals: Totals = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
