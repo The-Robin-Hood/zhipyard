@@ -9,6 +9,9 @@
  */
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
 import type { BillRecord, SkinRecord } from "./types.ts";
 
 /** Custom-entry type under which the merged record is appended. */
@@ -17,12 +20,14 @@ export const RECORD_KEY = "zeus-data";
 export const BILL_SECTION = "athena";
 /** Section the skin's choices persist under (Iris — the rainbow, colors). New name: additive, safe. */
 export const UI_SECTION = "iris";
+/** File marking the theme as claimed once. Kept outside the session: see `themeAdopted`. */
+const THEME_MARKER = "zeus-theme-adopted";
 
 // section name -> its slice of the merged record
 const sections = new Map<string, unknown>();
 
 /** Rebuild from the active branch: the last merged record is current state. */
-export function restore(ctx: ExtensionContext): number {
+export function restore(ctx: ExtensionContext): void {
 	sections.clear();
 	for (const entry of ctx.sessionManager.getBranch()) {
 		if (entry.type === "custom" && entry.customType === RECORD_KEY && entry.data) {
@@ -31,7 +36,6 @@ export function restore(ctx: ExtensionContext): number {
 			}
 		}
 	}
-	return sections.size;
 }
 
 /** The persisted bill, or undefined when nothing was billed yet. */
@@ -42,6 +46,36 @@ export function readBill(): BillRecord | undefined {
 /** The skin's persisted choices, or {} before the first adoption. */
 export function readSkin(): SkinRecord {
 	return (sections.get(UI_SECTION) as SkinRecord) ?? {};
+}
+
+/**
+ * The once-only theme marker, kept outside the session record.
+ *
+ * `themeAdopted` lived in the session branch, so a *new* session could not see it and zeus
+ * re-claimed the theme after the user had reverted it to `system`. "Once" has to mean once per
+ * user, and the branch only spans one session. Best-effort: an unreadable dir means "not yet
+ * adopted", which at worst adopts once more rather than never.
+ */
+function themeMarkerPath(): string {
+	const dir = process.env.PI_CODING_AGENT_DIR || join(homedir(), ".config", "agent");
+	return join(dir, THEME_MARKER);
+}
+
+export function themeAdopted(): boolean {
+	try {
+		return readFileSync(themeMarkerPath(), "utf8").trim() === "1";
+	} catch {
+		return false;
+	}
+}
+
+export function markThemeAdopted(): void {
+	try {
+		mkdirSync(dirname(themeMarkerPath()), { recursive: true });
+		writeFileSync(themeMarkerPath(), "1\n", "utf8");
+	} catch {
+		// Nothing to do: the theme is set, only the once-only guard is missing.
+	}
 }
 
 /**

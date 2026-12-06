@@ -59,6 +59,8 @@ type AgentEventLike = {
 type ChildResult = {
 	content: Array<{ type: "text"; text: string }>;
 	details: Record<string, unknown>;
+	/** Set when the child failed but still reported what it spent. */
+	isError?: boolean;
 };
 
 /**
@@ -169,6 +171,12 @@ async function runChild(
 		const ticker = setInterval(emit, 4000);
 		const budget = SPAWN.timeoutMs;
 		let timer: ReturnType<typeof setTimeout> | undefined;
+		// A child that times out or is cancelled has already spent tokens the provider will bill.
+		// The entries survive the race, so the failure result still carries them.
+		const spent = () => {
+			const usage = sumUsage(session.sessionManager.getEntries());
+			return { usage, cost: priceUsage(usage, model as ModelRef | undefined) };
+		};
 		try {
 			const timeout = new Promise<never>((_, reject) => {
 				timer = setTimeout(() => reject(new Error(`child exceeded ${Math.round(budget / 1000)}s`)), budget);
@@ -181,7 +189,6 @@ async function runChild(
 			const usage = sumUsage(session.sessionManager.getEntries());
 			const cost = priceUsage(usage, model as ModelRef | undefined);
 			const answer = session.getLastAssistantText()?.trim() || "(child produced no text)";
-
 			const footer = [
 				`— spawn ${resolved.kind} · ${label} · ${fmtDuration(Date.now() - started)}`,
 				`${fmtTokens(usage)} · $${cost.toFixed(4)}${blocked > 0 ? ` · ${blocked} blocked` : ""}`,
@@ -192,6 +199,23 @@ async function runChild(
 				// text. In the TUI, zeus's tool renderer redraws it from `details` and drops this copy, so
 				// the cost line never slides off the bottom of a collapsed result.
 				content: [{ type: "text" as const, text: `${answer}\n\n${footer}` }],
+				details: {
+					kind: resolved.kind,
+					model: label,
+					thinking: resolved.thinking,
+					mode: resolved.mode,
+					usage,
+					cost,
+					blocked,
+					durationMs: Date.now() - started,
+				},
+			};
+		} catch (error) {
+			// Timed out or cancelled: report what it spent so the child is still metered.
+			const { usage, cost } = spent();
+			return {
+				isError: true,
+				content: [{ type: "text" as const, text: `${error instanceof Error ? error.message : String(error)}` }],
 				details: {
 					kind: resolved.kind,
 					model: label,

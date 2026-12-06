@@ -29,9 +29,12 @@ function footerLine(theme: Theme, width: number): string[] {
 
 	const row = (left: string, ...rightParts: string[]): string => {
 		const right = rightParts.filter(Boolean).join("  ");
-		return left && right
-			? left.concat(rightAlign(right, Math.max(0, width - visibleWidth(left))))
-			: left || right;
+		// Both halves must be truncated. `left` alone (a long model name, or
+		// `thinking:X | fMode:Y`) overflows a narrow pane, and pi-tui throws and calls stop() on any
+		// line wider than the terminal — so leaving it whole crashes the session, not the bar.
+		const l = truncateToWidth(left, width);
+		if (!l || !right) return truncateToWidth(l || right, width);
+		return l.concat(rightAlign(right, Math.max(0, width - visibleWidth(l))));
 	};
 
 	const bottomLFooter = frontlinerMode ? `${thinking} ${frontlinerMode}` : thinking;

@@ -25,7 +25,6 @@ import {
 import {
 	clearOverrides,
 	effectiveProfiles,
-	hasOverrides,
 	overrideProfile,
 	SPAWN,
 	THINKING,

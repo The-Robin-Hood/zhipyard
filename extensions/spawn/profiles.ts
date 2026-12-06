@@ -153,10 +153,6 @@ export function clearOverrides(): void {
 	overrides.clear();
 }
 
-export function hasOverrides(): boolean {
-	return overrides.size > 0;
-}
-
 export type Resolution =
 	| { ok: true; kind: string; model: string | undefined; thinking: Thinking | undefined; mode: Mode | undefined; tools: string[] | undefined }
 	| { ok: false; reason: string };

@@ -39,7 +39,9 @@ export function createForm({ questions, tui, theme, done }: Args) {
 	let row = 0;
 	let typing = false;
 	let typingFor: string | null = null;
-	let cached: string[] | undefined;
+	// Keyed on width: a resize must not reuse lines built for the old terminal, or pi-tui
+	// throws on a line wider than the new width.
+	let cached: { width: number; lines: string[] } | undefined;
 
 	/** Draft answers survive tab hops; `values` in insertion order of the picks. */
 	const answers = new Map<string, Answer>();
@@ -222,7 +224,7 @@ export function createForm({ questions, tui, theme, done }: Args) {
 	}
 
 	function render(width: number): string[] {
-		if (cached) return cached;
+		if (cached && cached.width === width) return cached.lines;
 
 		const w = Math.max(1, width);
 		const lines: string[] = [];
@@ -341,7 +343,7 @@ export function createForm({ questions, tui, theme, done }: Args) {
 		if (help) hang(" ", theme.fg("dim", help));
 		lines.push(rule);
 
-		cached = lines;
+		cached = { width, lines };
 		return lines;
 	}
 

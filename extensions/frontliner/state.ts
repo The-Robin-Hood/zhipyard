@@ -22,3 +22,15 @@ export const modeState: { pinned: Mode | undefined; current: Mode | undefined; r
 
 /** Call gates on for this run. Seeded from config, flipped by `/frontliner-guard`. */
 export const guardState = { enabled: FRONTLINER.guard };
+
+/** `session_start`: the guard is a per-session posture, so /new must not inherit "off". */
+export function resetGuard(): void {
+	guardState.enabled = FRONTLINER.guard;
+}
+
+/** `session_start`: a pin is a decision about this task, not the next one. */
+export function resetPinned(): void {
+	modeState.pinned = undefined;
+	modeState.current = undefined;
+	modeState.reason = "";
+}

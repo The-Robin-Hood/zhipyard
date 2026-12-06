@@ -1,5 +1,5 @@
 /** Module-level mutable state shared between modules. */
-import type { BillRecord, ContextCategory } from "./types.ts";
+import type { ContextCategory } from "./types.ts";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { TUI } from "@earendil-works/pi-tui";
 
@@ -43,7 +43,6 @@ export const state = {
 
 	stats: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 },
 	pricing: undefined as { input: number; output: number; cache: number; label: string } | undefined,
-	last: undefined as BillRecord | undefined,
 	namingInFlight: false,
 	/** A turn started during this session, so its `inputs` came into an empty conversation. */
 	sawSessionInput: false,

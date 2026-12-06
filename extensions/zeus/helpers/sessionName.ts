@@ -17,14 +17,24 @@ export function messageText(message: unknown): string {
 		.join("");
 }
 
-/** Recent user + assistant text, trimmed to the tail. Used by `/zeus-rename`. */
+/** Recent user + assistant text, trimmed to the tail. Shared by `/zeus-rename` and the agent_end path. */
 function contextDigest(ctx: ExtensionContext, maxChars = 2000): string {
+	return tailDigest(ctx.sessionManager.getBranch(), maxChars);
+}
+
+/**
+ * The same trim, over an arbitrary list. Two callers hand over different shapes: the branch holds
+ * session entries (`{type, message}`), while `agent_end` hands over plain `AgentMessage`s. A message
+ * is recognised by its own `role`, so both forms work and only this run's text reaches the namer.
+ */
+export function tailDigest(entries: readonly unknown[], maxChars = 2000): string {
 	const parts: string[] = [];
-	for (const entry of ctx.sessionManager.getBranch()) {
-		if (entry.type !== "message") continue;
-		const message = entry.message as { role?: string };
-		if (message.role !== "user" && message.role !== "assistant") continue;
-		const text = messageText(entry.message).trim();
+	for (const raw of entries as Array<{ type?: string; role?: string; message?: { role?: string } }>) {
+		// A session entry wraps a message; an AgentMessage is the message itself.
+		const message = raw.type === "message" || raw.message ? raw.message : raw;
+		const role = message?.role ?? raw.role;
+		if (role !== "user" && role !== "assistant") continue;
+		const text = messageText(message).trim();
 		if (text) parts.push(text);
 	}
 	const joined = parts.join("\n");
@@ -32,17 +42,14 @@ function contextDigest(ctx: ExtensionContext, maxChars = 2000): string {
 }
 
 /** Every message on the branch, as text plus a token estimate (chars / 4, the usual rule). */
-export function conversationSize(ctx: ExtensionContext): { user: number; chars: number } {
+export function conversationSize(ctx: ExtensionContext): { user: number } {
 	let user = 0;
-	let chars = 0;
 	for (const entry of ctx.sessionManager.getBranch()) {
 		if (entry.type !== "message") continue;
 		const role = (entry.message as { role?: string }).role;
-		if (role !== "user" && role !== "assistant") continue;
 		if (role === "user") user++;
-		chars += messageText(entry.message).trim().length;
 	}
-	return { user, chars };
+	return { user };
 }
 
 /** Strip the wrappers a chat model sometimes adds ("Title: …", `**…**`, quotes). */

@@ -42,7 +42,10 @@ function thinkingLines(theme: Theme, width: number): string[] {
 
 	state.thinkingBodyRows = bodyRows;
 	state.thinkingMaxScroll = Math.max(0, wrapped.length - bodyRows);
+	// Write the clamp back: a display-only clamp left `thinkingScroll` above the new maximum
+	// after the buffer shrank, so the first N scroll presses looked dead.
 	const scroll = Math.min(state.thinkingScroll, state.thinkingMaxScroll);
+	state.thinkingScroll = scroll;
 	const shown = wrapped.slice(Math.max(0, wrapped.length - scroll - bodyRows), wrapped.length - scroll);
 
 	const body = shown.map((line) => frame(theme, " " + line, width));
@@ -122,8 +125,7 @@ function installThinkingPanel(ctx: ExtensionContext): void {
 					},
 				},
 			},
-		)
-		.catch(teardownPanel);
+		);
 }
 
 export function closeThinkingPanel(): void {

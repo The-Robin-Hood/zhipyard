@@ -12,7 +12,7 @@ export default function zCmdRegister(pi: ExtensionAPI) {
 		handler: async (_args: string, ctx: ExtensionCommandContext) => {
 			ZEUS.enabled = !ZEUS.enabled;
 			if (ZEUS.enabled) {
-				installZLayout(pi, ctx);
+				installZLayout(ctx);
 				ctx.ui.notify("zeus: on", "info");
 			} else {
 				restoreDefaultLayout(ctx);

@@ -13,7 +13,7 @@ import { MODES } from "../frontliner/prompt/modes.ts";
 import { layersForSignals } from "../frontliner/prompt/routing.ts";
 import { BILL_SECTION, RECORD_KEY, UI_SECTION } from "./store.ts";
 import { CHILD_SECTION } from "./childSpend.ts";
-import { captureHost, priceUsage, resetBillingSession } from "./billing.ts";
+import { captureHost, priceRequest, priceUsage, resetBillingSession } from "./billing.ts";
 
 // 1 · persisted section names are frozen. Older sessions wrote under these; a rename orphans them.
 {
@@ -119,6 +119,38 @@ import { captureHost, priceUsage, resetBillingSession } from "./billing.ts";
 	resetBillingSession();
 	assert.equal(priceUsage(usage, model), 1, "reset leaves catalog pricing intact");
 	console.log("5 · billing reset is safe to run at session start ok");
+}
+
+// 6 · a session that switched models is not repriced at the latest rates. `totalCost` must sum each
+//     request at the rates it ran under; computing it as apply(totals..., currentRates) rewrote the
+//     whole session's cost every time the model changed. Drives the real priceRequest.
+{
+	const cheap = { input: 1, output: 1, cacheRead: 0 };
+	const dear = { input: 100, output: 100, cacheRead: 0 };
+	const model = (id: string, cost: typeof cheap) => ({ provider: "sometest", id, cost });
+	const entries: unknown[] = [];
+	const ctx = {
+		sessionManager: { getEntries: () => entries, getBranch: () => entries },
+		modelRegistry: {
+			getModelOfType: (_t: string, _p: string, id: string) =>
+				id === "cheap" ? model("cheap", cheap) : id === "dear" ? model("dear", dear) : undefined,
+		},
+		model: undefined,
+	};
+	const appended: unknown[] = [];
+	const pi = { appendEntry: (_k: string, data: unknown) => appended.push(data) };
+
+	// one request on the cheap model: 1M in + 1M out at $1/M = $2
+	const first = priceRequest(pi as never, ctx as never, { input: 1_000_000, output: 1_000_000 }, model("cheap", cheap));
+	assert.equal(Math.round(first.totalCost * 100) / 100, 2, "the first request prices at its own rates");
+	entries.push({ type: "message", message: { role: "assistant", provider: "sometest", model: "cheap", usage: { input: 1_000_000, output: 1_000_000 } } });
+
+	// now the same usage on a 100x dearer model: the history must keep its old price
+	const second = priceRequest(pi as never, ctx as never, { input: 1_000_000, output: 1_000_000 }, model("dear", dear));
+	assert.equal(Math.round(second.cost), 200, "the new request prices at the new rates");
+	// history $2 + this request $200 = $202. The old bug gave (2M in * 100 + 2M out * 100)/1e6 = 400.
+	assert.equal(Math.round(second.totalCost), 202, "history keeps the rates it ran under");
+	console.log("6 · a model switch does not reprice history ok");
 }
 
 console.log("ALL INVARIANT CHECKS PASSED");

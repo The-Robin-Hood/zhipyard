@@ -7,11 +7,11 @@
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { FRONTLINER, GATES } from "./config.ts";
-import { gate } from "./gates.ts";
+import { clearApprovals, gate } from "./gates.ts";
 import { registerGuardCommand, registerModeCommand } from "./commands.ts";
 import { installPrompt } from "./prompt.ts";
 import { describeRoster, installRoster } from "./roster.ts";
-import { guardState } from "./state.ts";
+import { guardState, resetGuard, resetPinned } from "./state.ts";
 
 export default function (pi: ExtensionAPI): void {
 	if (!FRONTLINER.enabled) return;
@@ -21,6 +21,11 @@ export default function (pi: ExtensionAPI): void {
 	registerGuardCommand(pi);
 
 	pi.on("session_start", (_event, ctx) => {
+		// A new session starts guarded and unpinned. Both are process memory, so /new would
+		// otherwise carry over a guard the user turned off — a session silently unguarded.
+		resetGuard();
+		resetPinned();
+		clearApprovals();
 		installRoster(pi, ctx);
 	});
 

@@ -178,6 +178,36 @@ check("a tool call id reused after /new still accrues", () => {
 	assert(appended.length === afterFirst + 1, "an id reused after /new was swallowed — the cost was lost");
 });
 
+
+// A child that timed out still spent tokens the provider bills, and spawn now reports them on an
+// errored result. The handler must meter that rather than skip every isError — a timeout is the
+// expensive case, so skipping it silently under-reported the header.
+check("an errored child that reported usage is still metered", () => {
+	let handler: ((event: unknown, ctx: unknown) => void) | undefined;
+	const appended: unknown[] = [];
+	const pi = {
+		on: (name: string, fn: (e: unknown, c: unknown) => void) => {
+			if (name === "tool_result") handler = fn;
+		},
+		appendEntry: (_k: string, data: unknown) => appended.push(data),
+	};
+	resetChildSpend();
+	zChildSpend(pi as never);
+	assert(handler, "zChildSpend did not subscribe to tool_result");
+
+	handler!(
+		{
+			toolName: "spawn",
+			isError: true,
+			toolCallId: "call-timeout",
+			details: settled(0.0091),
+			content: [{ type: "text", text: "child exceeded 900s" }],
+		},
+		{},
+	);
+	assert(appended.length === 1, "a timed-out child's spend was dropped because the result was an error");
+});
+
 if (failures > 0) {
 	console.log(`\n${failures} failing`);
 	process.exit(1);

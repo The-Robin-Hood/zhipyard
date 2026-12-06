@@ -1,6 +1,6 @@
 import type { AgentEndEvent, ExtensionAPI, ExtensionContext, InputEvent } from "@earendil-works/pi-coding-agent";
 import { FLUSH_KEY, SESSION_NAMER } from "../config";
-import { conversationSize, generateSessionName, messageText } from "../helpers/sessionName";
+import { conversationSize, generateSessionName, messageText, tailDigest } from "../helpers/sessionName";
 import { state } from "../state";
 import { busyStart, clearBusy, zNotify } from "../ui/notifier";
 
@@ -74,6 +74,8 @@ export function zOnInput(pi: ExtensionAPI, event: InputEvent, ctx: ExtensionCont
 /** Catches the turn that finally crosses the bar, including the reply the hook above could not see. */
 export function zOnAgentEnd(pi: ExtensionAPI, event: AgentEndEvent, ctx: ExtensionContext) {
 	if (state.namingInFlight || pi.getSessionName() || !enough(ctx)) return;
-	const reply = event.messages.map(messageText).join("").trim();
+	// Trimmed to the same tail cap as the branch digest: the raw run can be large, and it is
+	// mostly tool output a namer does not need.
+	const reply = tailDigest(event.messages);
 	nameNow(pi, ctx, reply || undefined);
 }

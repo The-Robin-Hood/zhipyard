@@ -10,7 +10,8 @@
  */
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { BILL_SECTION, writeSection } from "./store.ts";
+import { BILL_SECTION, readBill, writeSection } from "./store.ts";
+import { state } from "./state.ts";
 import type { BillRecord, ModelRef, Usage } from "./types.ts";
 
 const OPENROUTER_ENDPOINTS = "https://openrouter.ai/api/v1/models";
@@ -33,6 +34,8 @@ interface Totals {
 	output: number;
 	cacheRead: number;
 	cacheWrite: number;
+	/** Cost of the history, each request at the rates that applied when it ran. */
+	cost: number;
 }
 
 /** Routed upstream that served the latest OpenRouter request, when known. */
@@ -72,21 +75,42 @@ export function priceRequest(
 	const record = buildRecord(usage, model, totals);
 	writeSection(pi, BILL_SECTION, record);
 
-	const cacheKey = model?.provider === "openrouter" && host ? `${model.id}@${host}` : undefined;
+	// Capture the upstream now, not when the fetch lands: `host` moves with the next request, and
+	// reading it late cached host B's rates under host A's key.
+	const billedHost = host;
+	const cacheKey = model?.provider === "openrouter" && billedHost ? `${model.id}@${billedHost}` : undefined;
 	if (cacheKey && !rateCache.has(cacheKey) && !fetching.has(cacheKey)) {
 		const key = cacheKey;
-		const [id] = key.split("@");
-		const task = fetchEndpoints(id)
+		// The generation this rewrite belongs to. A fetch that straddles /new must not write its
+		// result into the next session.
+		const generation = state.sessionGeneration;
+		const task = fetchEndpoints(model?.id ?? "")
 			.then((endpoints) => {
-				const rates = ratesForHost(endpoints, host);
-				if (rates) {
-					rateCache.set(key, rates);
-					// Rewrite at the true rates, reusing the snapshot — never rescan
-					// history here: entries landed in the meantime.
-					const refined = buildRecord(usage, model, totals);
-					writeSection(pi, BILL_SECTION, refined);
-					onRefined?.(refined);
-				}
+				const rates = ratesForHost(endpoints, billedHost);
+				if (!rates) return;
+				rateCache.set(key, rates);
+				if (state.sessionGeneration !== generation) return;
+				// Re-price *this* request at the true rates against the snapshot taken when it ran.
+				// Do not reuse the snapshot for the totals: requests priced during the fetch have been
+				// persisted since, and writing `totals` back would drop them. Rescanning would price the
+				// in-flight request twice, so take the persisted record's totals and rewrite only the
+				// cost of the request being refined.
+				const current = readBill();
+				if (!current) return;
+				const refined: BillRecord = {
+					...current,
+					provider: {
+						name: rates.label,
+						inputCostPerM: rates.input,
+						outputCostPerM: rates.output,
+						cacheCostPerM: rates.cache,
+					},
+					cost: apply(usage?.input ?? 0, usage?.output ?? 0, usage?.cacheRead ?? 0, rates),
+				};
+				// Keep the running total consistent with the corrected request price.
+				refined.totalCost = current.totalCost - current.cost + refined.cost;
+				writeSection(pi, BILL_SECTION, refined);
+				onRefined?.(refined);
 			})
 			.catch(() => {
 				// Offline or slow: the catalog-rate record already persisted.
@@ -122,7 +146,19 @@ function buildRecord(usage: Usage | undefined, model: ModelRef | undefined, tota
 		totalOutputToken: totals.output + output,
 		totalCacheReadToken: totals.cacheRead + cacheRead,
 		totalCacheWriteToken: totals.cacheWrite + cacheWrite,
-		totalCost: apply(totals.input + input, totals.output + output, totals.cacheRead + cacheRead, rates),
+		// The history at the rates each request actually ran at, plus this one. Never
+		// `apply(totals..., rates)` — that repriced every past request at the current model.
+		totalCost: totals.cost + apply(input, output, cacheRead, rates),
+	};
+}
+
+/** The model's own published rates. Used for a past request, which keeps its own price. */
+function catalogRates(model: { cost: { input: number; output: number; cacheRead: number } }): Rates {
+	return {
+		input: model.cost.input,
+		output: model.cost.output,
+		cache: model.cost.cacheRead,
+		label: "catalog",
 	};
 }
 
@@ -157,21 +193,35 @@ export function priceUsage(usage: Usage, model: ModelRef | undefined): number {
 }
 
 /** Sum billed usage over every session entry (requests, compaction, summaries). */
+/**
+ * Walk the history once. Tokens are summed, and every request is priced at *its own* rates —
+ * `provider` and `model` ride each assistant message, so a session that switched models does not
+ * get its old requests repriced at the new model's rate. Repricing the lot at the latest rates was
+ * the bug: the bar's total rewrote history every time the model changed.
+ */
 function sumHistory(ctx: ExtensionContext): Totals {
-	const totals: Totals = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
-	const add = (usage: Usage | undefined) => {
+	const totals: Totals = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 };
+	const add = (usage: Usage | undefined, rates: Rates) => {
 		if (!usage) return;
 		totals.input += usage.input ?? 0;
 		totals.output += usage.output ?? 0;
 		totals.cacheRead += usage.cacheRead ?? 0;
 		totals.cacheWrite += usage.cacheWrite ?? 0;
+		totals.cost += apply(usage.input ?? 0, usage.output ?? 0, usage.cacheRead ?? 0, rates);
+	};
+	/** The catalog rates for the model that produced this entry, else the current model's. */
+	const ratesFor = (provider?: string, id?: string): Rates => {
+		const model = provider && id ? ctx.modelRegistry.getModelOfType("chat", provider, id) : undefined;
+		return model ? catalogRates(model) : resolveRates(ctx.model as ModelRef | undefined);
 	};
 	for (const entry of ctx.sessionManager.getEntries()) {
-		if (entry.type === "usage") add(entry.usage);
-		else if ((entry.type === "branch_summary" || entry.type === "compaction") && entry.usage) add(entry.usage);
+		if (entry.type === "usage") add(entry.usage, ratesFor(entry.provider, entry.model));
+		else if ((entry.type === "branch_summary" || entry.type === "compaction") && entry.usage)
+			add(entry.usage, ratesFor());
 		else if (entry.type === "message") {
-			if (entry.message.role === "toolResult") add(entry.message.usage);
-			else if (entry.message.role === "assistant") add((entry.message as { usage?: Usage }).usage);
+			const message = entry.message as { role?: string; usage?: Usage; provider?: string; model?: string };
+			if (message.role === "toolResult") add(message.usage, ratesFor());
+			else if (message.role === "assistant") add(message.usage, ratesFor(message.provider, message.model));
 		}
 	}
 	return totals;
@@ -205,7 +255,10 @@ function ratesForHost(endpoints: Endpoint[], host: string | undefined): Rates | 
 	const endpoint = endpoints.find((e) => e.provider_name === host);
 	const prompt = Number(endpoint?.pricing?.prompt);
 	const completion = Number(endpoint?.pricing?.completion);
-	const cacheRead = Number(endpoint?.pricing?.input_cache_read);
+	// A missing cache price is 0, not a reason to discard the endpoint: rejecting the lot over an
+	// optional field left the request on catalog rates for the whole process. `Number(undefined)` is
+	// NaN, so the guard has to come before the finite check.
+	const cacheRead = endpoint?.pricing?.input_cache_read === undefined ? 0 : Number(endpoint.pricing.input_cache_read);
 	if (!host || !Number.isFinite(prompt) || !Number.isFinite(completion) || !Number.isFinite(cacheRead)) return undefined;
 	return { input: prompt * 1e6, output: completion * 1e6, cache: cacheRead * 1e6, label: host };
 }

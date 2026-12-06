@@ -32,7 +32,9 @@ export function resetChildSpend(): void {
 export function zChildSpend(pi: ExtensionAPI): void {
 	pi.on("tool_result", (_event, _ctx) => {
 		const e = _event as ToolResultEvent;
-		if (e.toolName !== "spawn" || e.isError) return;
+		if (e.toolName !== "spawn") return;
+		// An errored child still spent tokens — a timeout has spent a lot. Meter it if it reported
+		// usage; a plain failure() has none, so it stays out of the total.
 		if (e.toolCallId) {
 			if (accrued.has(e.toolCallId)) return;
 			accrued.add(e.toolCallId);

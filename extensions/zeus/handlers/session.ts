@@ -17,7 +17,7 @@ import { CHILD_SECTION, type ChildSpendRecord } from "../childSpend";
 import { modelRef, onRefined } from "./billing";
 import { resetChildSpend } from "./childSpend";
 import { clearBusy, clearNoticeTimer } from "../ui/notifier";
-import { bindThinkingToggle, closeThinkingPanel, unbindThinkingToggle } from "../ui/thinking";
+import { bindThinkingToggle, beginThinkingRun, closeThinkingPanel, unbindThinkingToggle } from "../ui/thinking";
 
 export function zSessionStart(pi: ExtensionAPI, ctx: ExtensionContext) {
 	// module state survives /new, so per-session flags reset here, before any mode guard
@@ -27,6 +27,9 @@ export function zSessionStart(pi: ExtensionAPI, ctx: ExtensionContext) {
 	// a new session must not inherit the last one's routing or its accrued tool ids
 	resetBillingSession();
 	resetChildSpend();
+	// nor the last run's reasoning: the panel is only cleared on agent_start, so without this
+	// Ctrl+T in a fresh session shows the previous session's thinking
+	beginThinkingRun();
 	// rebuild the persisted record before anything reads it — in every mode
 	restore(ctx);
 	if (ctx.mode !== "tui") return;
@@ -47,7 +50,7 @@ export function zSessionStart(pi: ExtensionAPI, ctx: ExtensionContext) {
 
 	if (pi.getFlag("minimal-zeus")) ZEUS.minimal = true;
 	if (ZEUS.enabled) {
-		installZLayout(pi, ctx);
+		installZLayout(ctx);
 		bindThinkingToggle(ctx);
 	} else {
 		restoreDefaultLayout(ctx);
