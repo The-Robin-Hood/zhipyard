@@ -18,6 +18,8 @@ export const state = {
 	frontlinerMode: undefined as
 		| { mode: string | undefined; pinned: string | undefined; reason: string }
 		| undefined,
+	/** Spend accrued by spawned children this session; the header adds it to the bar. */
+	childSpend: undefined as { cost: number; count: number } | undefined,
 	thinkingText: "",
 	termHeight: 0,
 	thinkingVisible: false,

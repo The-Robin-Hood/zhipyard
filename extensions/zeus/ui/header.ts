@@ -36,6 +36,12 @@ function headerLines(theme: Theme, width: number): string[] {
 	const tokenStats = tokenParts.join(theme.fg("dim", " • "));
 
 	const costParts = [theme.fg("muted", ` ${cost < 1 ? cost.toFixed(5) : cost.toFixed(2)}`)];
+	// Children are their own spend — named, never silently merged, so the bar explains a jump.
+	const kids = state.childSpend;
+	if (kids && kids.count > 0) {
+		const childCost = kids.cost < 1 ? kids.cost.toFixed(5) : kids.cost.toFixed(2);
+		costParts.push(theme.fg("accent", `+${kids.count} ${childCost}`));
+	}
 	if (state.provider) {
 		costParts.push(theme.fg("dim", ` ${state.provider}`));
 	}

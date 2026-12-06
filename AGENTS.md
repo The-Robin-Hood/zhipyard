@@ -113,6 +113,7 @@ streamed buffer).
 | `types.ts` | `BillRecord`, `Usage`, `ModelRef`, `ContextCategory`. Type-only module. |
 | `billing.ts` | All pricing math: rates, upstream refinement, totals. |
 | `store.ts` | The `zeus-data` record: restore, read, merge-append. |
+| `childSpend.ts` | Accrued child spend: the total, the shape `spawn` reports, `spendFromResult`. |
 | `commands.ts` | `/zeus-view`, `/zeus-rename`, `/zeus-session`. |
 
 ### `handlers/` — one file per event family
@@ -121,6 +122,7 @@ streamed buffer).
 |------|------|
 | `session.ts` | `session_start` / `session_info_changed` / `session_compact` / `session_shutdown`. |
 | `billing.ts` | `message_end` wiring, `modelRef`, the refine callback. |
+| `childSpend.ts` | `tool_result` from `spawn` → the `child-spend` section → the header. |
 | `input.ts` | `input` — the first-message naming trigger. |
 | `model.ts` | `model_select` / `thinking_level_select` → footer state. |
 | `thinking.ts` | Reasoning capture: deltas → buffer, run reset on `agent_start`, transcript suppression (markdown transformer). |
@@ -135,6 +137,7 @@ streamed buffer).
 | `thinking.ts` | The Ctrl+T reasoning panel. |
 | `data.ts` | Mirror only: persisted record → render state. No math. |
 | `notifier.ts` | Self-clearing notices + busy spinner. Widget keys `zeus:*` (see `KEY` in config). |
+| `spawn.ts` | Tool *renderer* for `spawn`'s result. The only renderer zeus registers. |
 
 ### `helpers/`
 
@@ -155,6 +158,11 @@ streamed buffer).
 - `BILL_SECTION` is named `"athena"` — a historical name kept so sessions recorded before the
   merge restore their history. **Never rename it, never rename shapes already persisted.** New
   fields are fine; renamed fields orphans old sessions.
+- `CHILD_SECTION` ("child-spend") holds what spawned children cost: a running total plus the last
+  20 children. Separate from `athena` on purpose — a child runs in its own session, so its usage
+  never reaches `sumHistory`, and folding two kinds of spend into one number would make a restore on
+  a branch without the child record silently drop it. The header shows the total as `+N <cost>` so a
+  jump in the bar is explained rather than mysterious.
 - `UI_SECTION` ("iris") holds the skin's choices — currently `themeAdopted`, the once-only
   marker for claiming `ZEUS.theme`. Renaming it re-claims the user's theme; same rule.
 - A section's *shape* belongs to its consumer; `store.ts` stores it opaquely.
@@ -194,6 +202,17 @@ These cost real time. Don't re-derive them.
   (seen: 1.3.0 dev vs 1.5.0 runtime). Settle UI behavior questions against the **bundled** version
   (`$(npm root -g)/@earendil-works/pi-coding-agent/node_modules/@earendil-works/pi-tui`), not the
   local install.
+- **`renderResult` and the 10-line clip:** pi's fallback renderer shows a collapsed result's first
+  `FALLBACK_PREVIEW_LINES` (10) lines. A footer appended to a tool's text therefore vanishes behind a
+  longer answer — that is why `spawn`'s cost looked missing. zeus registers a tool renderer
+  (`pi.registerToolRenderer`) that owns the footer's placement, and it draws the footer **first**:
+  drawing it last, after the answer, is the obvious fix and changes nothing, because the clip takes
+  the *top* 10 lines. Verify with a >10-line answer, not a short one. A resolver receives `toolName`
+  and `next()`: claim only your tool and hand everything else straight back, or you redraw tools you
+  do not own. `contentText` must flatten every text block, not read `content[0]`. The renderer strips
+  the tool's own footer by its **marker** (`— spawn `), never by comparing text: the identity line is
+  rebuilt from `details` and may disagree with what the tool wrote, and comparing it drew the footer
+  twice.
 - **Theme tokens only:** `ctx.ui.theme.fg(...)` accepts semantic tokens (`accent`, `muted`, `dim`, …)
   — never hex. Colors derived from data must be typed as token unions (see `ContextCategory` in
   `types.ts`), never `string`.
@@ -326,6 +345,7 @@ bun build extensions/zeus/index.ts --target=node --external '@earendil-works/*' 
 # checks — no framework, plain assertions, exit non-zero on failure
 bun extensions/spawn/profiles.check.ts
 bun extensions/zeus/invariants.check.ts
+bun extensions/zeus/checks/childSpend.check.ts
 ```
 
 `invariants.check.ts` pins the constraints that would otherwise live only in a comment and break

@@ -7,6 +7,8 @@ import { zFrontlinerMode } from "./handlers/mode";
 import { zOnAgentEnd, zOnInput } from "./handlers/input";
 import { zThinkingEvents } from "./handlers/thinking";
 import { captureHost } from "./billing.ts";
+import { zChildSpend } from "./handlers/childSpend";
+import { spawnRenderer } from "./ui/spawn";
 
 export default function zeus(pi: ExtensionAPI) {
 	pi.registerFlag("minimal-zeus", { type: "boolean", default: false });
@@ -22,6 +24,11 @@ export default function zeus(pi: ExtensionAPI) {
 
 	pi.on("input", (event, ctx) => zOnInput(pi, event, ctx));
 	pi.on("agent_end", (event, ctx) => zOnAgentEnd(pi, event, ctx));
+
+	// child spend: a spawned child runs in its own session, so its cost enters from the tool result
+	zChildSpend(pi);
+	// zeus owns cost, so zeus draws spawn's result — the cost line cannot be clipped by pi
+	pi.registerToolRenderer(spawnRenderer);
 
 	zCmdRegister(pi);
 	zModelThinkLevelSelect(pi);

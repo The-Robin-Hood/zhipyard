@@ -44,6 +44,14 @@ export function readSkin(): SkinRecord {
 	return (sections.get(UI_SECTION) as SkinRecord) ?? {};
 }
 
+/**
+ * A section as stored, for a consumer that owns its shape. `undefined` before the first write.
+ * The store hands back what it kept without knowing what it means.
+ */
+export function readSection<T = unknown>(section: string): T | undefined {
+	return sections.get(section) as T | undefined;
+}
+
 /** Merge one section and append the merged record to the session. */
 export function writeSection(pi: ExtensionAPI, section: string, data: unknown): void {
 	sections.set(section, data);

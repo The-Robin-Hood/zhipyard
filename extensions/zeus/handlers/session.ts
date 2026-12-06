@@ -12,7 +12,8 @@ import { refreshContext } from "../helpers/context";
 import { installZLayout, restoreDefaultLayout } from "../ui/layout";
 import { applyRecord, clearMirror } from "../ui/data";
 import { priceRequest } from "../billing";
-import { readBill, restore } from "../store";
+import { readBill, readSection, restore } from "../store";
+import { CHILD_SECTION, type ChildSpendRecord } from "../childSpend";
 import { modelRef, onRefined } from "./billing";
 import { clearBusy, clearNoticeTimer } from "../ui/notifier";
 import { bindThinkingToggle, closeThinkingPanel, unbindThinkingToggle } from "../ui/thinking";
@@ -35,6 +36,9 @@ export function zSessionStart(pi: ExtensionAPI, ctx: ExtensionContext) {
 	clearMirror();
 	const bill = readBill();
 	if (bill) applyRecord(bill);
+	// Children's spend is its own section; cleared by clearMirror, restored here, after it.
+	const childSpend = readSection<ChildSpendRecord>(CHILD_SECTION);
+	if (childSpend) state.childSpend = { cost: childSpend.totalCost, count: childSpend.count };
 	refreshContext(ctx, pi);
 
 	if (pi.getFlag("minimal-zeus")) ZEUS.minimal = true;

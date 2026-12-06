@@ -12,6 +12,7 @@ export function clearMirror(): void {
 	state.provider = undefined;
 	state.pricing = undefined;
 	state.stats = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 };
+	state.childSpend = undefined;
 }
 
 /** Copy the persisted record into the bar's render state. No math. */

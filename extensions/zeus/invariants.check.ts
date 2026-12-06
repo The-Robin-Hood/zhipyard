@@ -12,12 +12,14 @@ import { buildSections } from "../frontliner/prompt/build.ts";
 import { MODES } from "../frontliner/prompt/modes.ts";
 import { layersForSignals } from "../frontliner/prompt/routing.ts";
 import { BILL_SECTION, RECORD_KEY, UI_SECTION } from "./store.ts";
+import { CHILD_SECTION } from "./childSpend.ts";
 
 // 1 · persisted section names are frozen. Older sessions wrote under these; a rename orphans them.
 {
 	assert.equal(RECORD_KEY, "zeus-data", "record key is written into session files already on disk");
 	assert.equal(BILL_SECTION, "athena", "billing section is stored under its historical name");
 	assert.equal(UI_SECTION, "iris", "skin section is stored under its historical name");
+	assert.equal(CHILD_SECTION, "child-spend", "child spend is stored under this name; a rename drops past spend");
 	console.log("1 · persisted names frozen ok");
 }
 

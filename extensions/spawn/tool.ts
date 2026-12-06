@@ -183,6 +183,9 @@ async function runChild(
 			].join("\n");
 
 			return {
+				// `content` carries the footer as text because print mode and the model itself only read
+				// text. In the TUI, zeus's tool renderer redraws it from `details` and drops this copy, so
+				// the cost line never slides off the bottom of a collapsed result.
 				content: [{ type: "text" as const, text: `${answer}\n\n${footer}` }],
 				details: {
 					kind: resolved.kind,
