@@ -6,6 +6,7 @@
  * Run `bun extensions/spawn/profiles.check.ts`.
  */
 import { clampThinking, resolveKind, validateProfiles, profilesOk, THINKING, type SpawnProfile } from "./profiles.ts";
+import { clearOverrides, effectiveProfiles, overrideProfile, SPAWN } from "./profiles.ts";
 import { priceUsage } from "../zeus/billing.ts";
 
 let failed = 0;
@@ -106,6 +107,20 @@ check("10 · a child's usage is priced by billing, not by spawn", () => {
 
 check("11 · usage with no model prices at zero rather than fabricating a rate", () => {
 	assert(priceUsage({ input: 1_000_000, output: 1_000_000 }, undefined) === 0, "must be 0, not NaN or a guess");
+});
+
+check("12 · a session edit changes resolution and never the file's table", () => {
+	const before = SPAWN.profiles.review?.model;
+	overrideProfile("review", { ...SPAWN.profiles.review!, model: "openrouter/session/pick" });
+	try {
+		assert(SPAWN.profiles.review?.model === before, "the override leaked into the file's table");
+		const resolved = resolveKind("review", effectiveProfiles(), "parent/model");
+		assert(resolved.ok && resolved.model === "openrouter/session/pick", `got ${JSON.stringify(resolved)}`);
+	} finally {
+		clearOverrides();
+	}
+	const reset = resolveKind("review", effectiveProfiles(), "parent/model");
+	assert(reset.ok && reset.model === (before === "inherit" ? "parent/model" : before), `reset gave ${JSON.stringify(reset)}`);
 });
 
 if (failed > 0) {

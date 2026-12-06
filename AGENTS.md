@@ -71,6 +71,14 @@ message_end with usage
   **reusing the original snapshot**, so a request persisting in between cannot double-count. Cache
   key is `modelId@host`.
 - In print mode (`-p`) the refine may land after exit; the catalog-rate record stands. Expected.
+- **A child's price is an estimate.** `captureHost` only sees the *parent's* stream, so a spawned
+  child's upstream is never observed. `priceUsage` therefore prices a child's usage against the
+  parent's last captured host, or at catalog rates when that host has no cached slot for the child's
+  model. The refine cannot correct it either — a child disposes before any `/endpoints` fetch lands.
+  The number is honest, not exact; do not try to fix it by routing child events through the parent,
+  because that couples two sessions to save a rounding error.
+- `resetBillingSession()` clears `host` at `session_start`: it is process memory and `/new` reuses
+  the process, so without it a new session inherits the old one's routing.
 - Cache writes are never billed as cost; totals track them separately.
 
 ### Naming
@@ -250,7 +258,8 @@ profiles.ts   the switchboard. `SPAWN.profiles[kind]` = { model, thinking, mode,
 profiles.check.ts  the resolver's contract: loud miss, ceiling, rot-warning
 tool.ts       `spawn({ kind, task })` — createAgentSession, prompt, dispose
 childMode.ts  the env var carrying the kind's mode into the child's frontliner
-commands.ts   `/spawn-profiles` — read-only; the config file is the editor
+commands.ts   `/spawn-profiles` — the reader *and* a session-only editor
+picker.ts     the model picker: scrollable, type-to-filter, price shown per row
 ```
 
 **Resolution is a lookup with a deliberate miss.** `kind` → profile → `default` profile → parent
@@ -261,6 +270,18 @@ typo must not quietly downgrade a `review` to general work on whatever model the
 **The kind is a schema enum**, built from the profile table at load. The model cannot invent a kind,
 the schema documents the choices, and the unknown-kind error path stops being reachable.
 
+**Two layers, and an edit never reaches the file.** `SPAWN.profiles` is the source of truth for a
+fresh process. `/spawn-profiles` edits a process-memory override (`overrideProfile`), and
+`effectiveProfiles()` is the merged table every consumer reads — the resolver, the schema, the
+diagnostics. `clearOverrides()` (via `/spawn-profiles reset`) drops them all. This is the same rule
+as `clearMirror`: module state survives `/new`, so what seeds it must be able to zero it. A menu
+that rewrote a TypeScript module would be a worse editor than the editor, which is why it does not.
+
+**A kind created mid-session is not in the schema enum.** The enum is built once at registration, so
+a kind typed in via an override resolves but cannot be *requested* by the model. That is the
+intended trade — the enum is what stops the model inventing kinds. Creating a kind permanently means
+editing `profiles.ts` and `/reload`.
+
 **Thinking is bounded**, `SPAWN.thinkingCeiling`, because a level the model rejects fails at request
 time deep inside a run. Clamped at resolve, warned at validation.
 
@@ -268,6 +289,11 @@ time deep inside a run. Clamped at resolve, warned at validation.
 `ctx.modelRegistry.getAll()`: an unknown model is a *warning* naming the fallback, an undescribed
 profile is an *error* (the model cannot pick an undescribed kind). Same shape as the old synth
 diagnostics.
+
+**Editing a profile needs `/reload` — or does not, depending on which.** `profiles.ts` is a module,
+read at load. A change to the file is invisible until `/reload`. A change made through
+`/spawn-profiles` is a runtime override and takes effect on the next `spawn`, no reload. If a spawn
+still uses the model you just replaced in the file, the process is running the old table.
 
 **Mode inheritance is one line, in frontliner.** A child is a fresh process with its own frontliner
 runtime, so its router runs from scratch. The kind's `mode` travels as `ZHIPYARD_CHILD_MODE`, and

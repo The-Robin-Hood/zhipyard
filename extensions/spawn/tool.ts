@@ -22,7 +22,7 @@ import { Type } from "typebox";
 import { priceUsage } from "../zeus/billing.ts";
 import type { ModelRef, Usage } from "../zeus/types.ts";
 import { MODE_ENV } from "./childMode.ts";
-import { resolveKind, SPAWN, type SpawnProfile } from "./profiles.ts";
+import { effectiveProfiles, resolveKind, SPAWN, type SpawnProfile } from "./profiles.ts";
 
 /** What the child is told about its own limits, so it does not claim work it never did. */
 const ENVELOPE = `
@@ -64,11 +64,16 @@ type ChildResult = {
 /**
  * Every profile's kind as a literal union, so the model cannot invent one and the schema documents
  * the choices. Built once at load: the profile table is static for the process.
+ *
+ * A kind created by `/spawn-profiles` mid-session is therefore not in the enum. It resolves (the
+ * resolver reads the live table) but can only be reached by a kind the schema already allows, which
+ * is what keeps the model from inventing one. Say so in AGENTS.md rather than widening this.
  */
 function kindSchema() {
-	const kinds = Object.keys(SPAWN.profiles);
+	const profiles = effectiveProfiles();
+	const kinds = Object.keys(profiles);
 	return Type.Union(
-		kinds.map((kind) => Type.Literal(kind, { description: SPAWN.profiles[kind]?.description })),
+		kinds.map((kind) => Type.Literal(kind, { description: profiles[kind]?.description })),
 		{ description: "What kind of work this is; decides the model, thinking level and mode" },
 	);
 }
@@ -90,7 +95,7 @@ export function registerSpawnTool(pi: ExtensionAPI): void {
 			if (!task) return failure("spawn needs a non-empty task");
 
 			const parentModel = ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : undefined;
-			const resolved = resolveKind(params.kind, SPAWN.profiles, parentModel);
+			const resolved = resolveKind(params.kind, effectiveProfiles(), parentModel);
 			if (!resolved.ok) return failure(resolved.reason);
 
 			try {

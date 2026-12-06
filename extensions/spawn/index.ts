@@ -7,7 +7,7 @@
  * than discovered mid-run.
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { SPAWN, validateProfiles, type ProfileDiagnostic } from "./profiles.ts";
+import { effectiveProfiles, SPAWN, validateProfiles, type ProfileDiagnostic } from "./profiles.ts";
 import { registerSpawnTool } from "./tool.ts";
 import { registerProfilesCommand } from "./commands.ts";
 
@@ -21,7 +21,7 @@ export default function (pi: ExtensionAPI): void {
 
 	pi.on("session_start", (_event, ctx) => {
 		const known = new Set(ctx.modelRegistry.getAll().map((model) => `${model.provider}/${model.id}`));
-		diagnostics = validateProfiles(SPAWN.profiles, known);
+		diagnostics = validateProfiles(effectiveProfiles(), known);
 
 		const errors = diagnostics.filter((d) => d.level === "error");
 		if (errors.length > 0 && ctx.mode === "tui") {

@@ -50,6 +50,7 @@ export const SPAWN: {
 			thinking: "medium",
 		},
 		review: {
+			model: "openrouter/z-ai/glm-5.2",
 			description: "Read-only review of a change, plan or diff. Finds what breaks and why.",
 			thinking: "high",
 			mode: "planning",
@@ -127,6 +128,33 @@ export function validateProfiles(
 /** True when nothing blocks spawn outright. Warnings still spawn, with the fallback they name. */
 export function profilesOk(diagnostics: ProfileDiagnostic[]): boolean {
 	return !diagnostics.some((d) => d.level === "error");
+}
+
+/**
+ * Session-only overrides: what `/spawn-profiles` changed in this process.
+ *
+ * Kept apart from `SPAWN.profiles` so a restart cannot inherit an experiment. `resolveKind` reads
+ * the effective table; the file stays the source of truth for a fresh process.
+ */
+const overrides = new Map<string, SpawnProfile>();
+
+/** Profiles as they are now: the file's entries, with this session's edits applied. */
+export function effectiveProfiles(): Record<string, SpawnProfile> {
+	return { ...SPAWN.profiles, ...Object.fromEntries(overrides) };
+}
+
+/** Replace one profile for this session only. Unknown kinds are created. */
+export function overrideProfile(kind: string, profile: SpawnProfile): void {
+	overrides.set(kind, profile);
+}
+
+/** Undo every session edit, so the file's table applies again. */
+export function clearOverrides(): void {
+	overrides.clear();
+}
+
+export function hasOverrides(): boolean {
+	return overrides.size > 0;
 }
 
 export type Resolution =
