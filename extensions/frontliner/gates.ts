@@ -1,6 +1,8 @@
 /** Call gates: what may run, where it may write. Both fail closed. */
 import { isToolCallEventType, type ExtensionContext, type ToolCallEvent } from "@earendil-works/pi-coding-agent";
 import { isAbsolute, relative, resolve } from "node:path";
+import { homedir } from "node:os";
+import { fileURLToPath } from "node:url";
 import { FRONTLINER, GATES } from "./config.ts";
 import { judgeCommand, riskyCommand } from "./judge.ts";
 import { guardState } from "./state.ts";
@@ -14,12 +16,41 @@ function matches(input: string, rules: readonly (string | RegExp)[]): string | u
 	return undefined;
 }
 
-function outsideCwd(path: string, cwd: string): boolean {
-	const rel = relative(cwd, resolve(cwd, path));
+/**
+ * What pi will actually do with the path, not what the string looks like. pi normalises before it
+ * resolves (`path-utils.ts` `resolveToCwd`): `@` is stripped, `~/` expands, `file://` converts. The
+ * gate read the raw string, so `~/.bashrc`, `@/etc/hosts` and `file:///etc/hosts` all looked local
+ * while pi wrote to $HOME and /etc. Mirroring the normalisation is the whole point of this function.
+ *
+ * `normalizePath` is not exported by the SDK, so this tracks it by hand. If pi adds a case, add it
+ * here too — a missing rule is a silent bypass, not a warning.
+ */
+function piResolved(path: string, cwd: string): string {
+	let p = path;
+	if (p.startsWith("@")) p = p.slice(1);
+	if (p === "~") p = homedir();
+	else if (p.startsWith("~/")) p = homedir() + p.slice(1);
+	if (/^file:\/\//.test(p)) {
+		try {
+			p = fileURLToPath(p);
+		} catch {
+			// A malformed file URL cannot be resolved; leave it and let the string check catch it.
+		}
+	}
+	return resolve(cwd, p);
+}
+
+export function isOutsideCwd(path: string, cwd: string): boolean {
+	const rel = relative(resolve(cwd), piResolved(path, cwd));
 	return rel !== "" && (rel.startsWith("..") || isAbsolute(rel));
 }
 
 const approved = new Set<string>();
+
+/** `session_start`: a yes is about one call in one run, not a standing permission. */
+export function clearApprovals(): void {
+	approved.clear();
+}
 
 export async function gate(event: ToolCallEvent, ctx: ExtensionContext): Promise<Verdict> {
 	// Off means off: no static list, no classifier, no path protection.
@@ -50,7 +81,7 @@ export async function gate(event: ToolCallEvent, ctx: ExtensionContext): Promise
 
 	const key = `path:${resolve(ctx.cwd, path)}`;
 	if (approved.has(key)) return undefined;
-	const why = matches(path, GATES.protectedPaths) ?? (GATES.confirmOutsideCwd && outsideCwd(path, ctx.cwd) ? "outside cwd" : undefined);
+	const why = matches(path, GATES.protectedPaths) ?? (GATES.confirmOutsideCwd && isOutsideCwd(path, ctx.cwd) ? "outside cwd" : undefined);
 	return why ? confirm(ctx, "Protected path", why, path, key) : undefined;
 }
 

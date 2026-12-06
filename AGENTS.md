@@ -55,7 +55,7 @@ session_start (handlers/session.ts)
 message_end with usage
   → handlers/billing.zMessageEnd
   → billing.priceRequest(pi, ctx, usage, modelRef)
-      - snapshot = sumHistory(ctx)   full rescan of session entries
+      - snapshot = sumHistory(ctx)   rescan; each entry priced at its own model's rates
       - record = buildRecord(usage, model, snapshot)
       - store.writeSection(BILL_SECTION, record)   → pi.appendEntry("zeus-data", …)
   → ui/data.applyRecord(record) mirrors it into render state
@@ -65,6 +65,10 @@ message_end with usage
 - A `message_end` **without** usage writes nothing (no zero records).
 - **Compaction bills with `usage: undefined`** and prices nothing itself — the totals rescan absorbs
   the compaction call's cost by construction.
+- **`totalCost` is a sum, never a re-price.** Each historical entry keeps the rates it ran under
+  (`provider` + `model` ride every assistant message); computing the total as
+  `apply(totals…, currentRates)` repriced the whole session at the latest model's rate, so the bar
+  rewrote history on every model switch. Checked in `invariants.check.ts` case 6.
 - **OpenRouter refinement:** the routed upstream rides every stream chunk
   (`provider_stream_event` → `captureHost`). First bill uses catalog rates, kicks off one
   `/endpoints` fetch per model id per process, and the landed rates rewrite the record in place —
@@ -172,8 +176,10 @@ streamed buffer).
   never reaches `sumHistory`, and folding two kinds of spend into one number would make a restore on
   a branch without the child record silently drop it. The header shows the total as `+N <cost>` so a
   jump in the bar is explained rather than mysterious.
-- `UI_SECTION` ("iris") holds the skin's choices — currently `themeAdopted`, the once-only
-  marker for claiming `ZEUS.theme`. Renaming it re-claims the user's theme; same rule.
+- `UI_SECTION` ("iris") holds the skin's choices. The once-only "claim `ZEUS.theme`" marker is
+  **not** here: it is a file, `zeus-theme-adopted` in the agent dir. A section spans one session, so
+  the marker could not see its own earlier claim and zeus re-claimed a theme the user had reverted.
+  "Once" has to outlive the session.
 - A section's *shape* belongs to its consumer; `store.ts` stores it opaquely.
 
 ## Hard-won pi / pi-tui gotchas
@@ -358,7 +364,9 @@ The run posture, independent of zeus: it owns the **tool roster**, the **system 
   everything else. `serves_task` was removed: it only ever added a prompt, so every reversible step
   was interrupted for looking off-task. The purpose is to stop dangerous code, not to audit intent.
   Every failure mode fails closed; in `-p` a clearly reversible call runs logged instead of asking
-  nobody. `approved` caches one user yes per command/path, per process.
+  nobody. `approved` caches one user yes per command/path, cleared at `session_start` — a yes is
+  about one call in one run, not a standing permission. The guard toggle and the mode pin reset
+  there for the same reason: turn the guard off once and /new must not stay unguarded.
 
 Commands: `/frontliner` (status), `/frontliner-mode` (pin/auto), `/frontliner-guard` (toggle the
 whole guard for this run — process memory, re-seeded from `FRONTLINER.guard` on start).
@@ -386,6 +394,7 @@ bun x tsc --noEmit --strict --target es2022 --module esnext --moduleResolution b
 bun build extensions/zeus/index.ts --target=node --external '@earendil-works/*' --outdir=/tmp/zeusbuild
 
 # checks — no framework, plain assertions, exit non-zero on failure
+bun extensions/frontliner/paths.check.ts
 bun extensions/spawn/profiles.check.ts
 bun extensions/zeus/invariants.check.ts
 bun extensions/zeus/checks/childSpend.check.ts
