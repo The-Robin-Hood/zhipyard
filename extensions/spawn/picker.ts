@@ -175,3 +175,103 @@ export function createModelPicker({ models, kind, current, tui, theme, done }: A
 		handleInput,
 	};
 }
+
+/** A plain option row: what the shared frame draws for a small, fixed list. */
+export interface OptionChoice {
+	value: string;
+	label: string;
+	description?: string;
+}
+
+interface OptionArgs {
+	title: string;
+	options: OptionChoice[];
+	/** The value in force, marked with a dot. */
+	current: string | undefined;
+	tui: TUI;
+	theme: Theme;
+	done: (picked: string | null) => void;
+}
+
+/**
+ * The same frame as the model picker, for a short list where filtering is noise: thinking levels and
+ * modes. Kept separate rather than parameterised — the model list needs a filter and a price column,
+ * and threading both through one component would cost more than the twelve lines it saves.
+ */
+export function createOptionPicker({ title, options, current, tui, theme, done }: OptionArgs) {
+	let row = Math.max(0, options.findIndex((o) => o.value === current));
+	let cached: string[] | undefined;
+
+	const refresh = (): void => {
+		cached = undefined;
+		tui.requestRender();
+	};
+
+	function handleInput(data: string): void {
+		if (matchesKey(data, Key.escape)) {
+			done(null);
+			return;
+		}
+		if (matchesKey(data, Key.up)) {
+			row = Math.max(0, row - 1);
+			refresh();
+			return;
+		}
+		if (matchesKey(data, Key.down)) {
+			row = Math.min(options.length - 1, row + 1);
+			refresh();
+			return;
+		}
+		if (matchesKey(data, Key.enter)) {
+			const pick = options[row];
+			if (pick) done(pick.value);
+		}
+	}
+
+	function render(width: number): string[] {
+		if (cached) return cached;
+
+		const w = Math.max(1, width);
+		const lines: string[] = [];
+
+		function hang(prefix: string, text: string): void {
+			const pad = visibleWidth(prefix);
+			if (pad >= w) {
+				lines.push(...wrapTextWithAnsi(prefix + text, w));
+				return;
+			}
+			const wrapped = wrapTextWithAnsi(text, w - pad);
+			const rest = " ".repeat(pad);
+			for (let i = 0; i < wrapped.length; i++) lines.push(`${i === 0 ? prefix : rest}${wrapped[i]}`);
+		}
+
+		const rule = theme.fg("accent", "─".repeat(w));
+		lines.push(rule);
+		hang(" ", theme.fg("accent", theme.bold(title)));
+		lines.push("");
+
+		for (let i = 0; i < options.length; i++) {
+			const option = options[i];
+			const isRow = i === row;
+			const mark = option.value === current ? theme.fg("success", "● ") : "  ";
+			const lead = isRow ? theme.fg("accent", "> ") : "  ";
+			hang(lead, `${mark}${theme.fg(isRow ? "accent" : "text", option.label)}`);
+			if (option.description) hang("     ", theme.fg("muted", option.description));
+		}
+
+		lines.push("");
+		hang(" ", theme.fg("dim", "↑↓ move • Enter pick • Esc cancel"));
+		lines.push(rule);
+
+		cached = lines;
+		return lines;
+	}
+
+	return {
+		render,
+		invalidate: () => {
+			cached = undefined;
+		},
+		handleInput,
+	};
+}

@@ -131,24 +131,24 @@ export function profilesOk(diagnostics: ProfileDiagnostic[]): boolean {
 }
 
 /**
- * Session-only overrides: what `/spawn-profiles` changed in this process.
+ * Overrides: what `/spawn-profiles` changed.
  *
- * Kept apart from `SPAWN.profiles` so a restart cannot inherit an experiment. `resolveKind` reads
- * the effective table; the file stays the source of truth for a fresh process.
+ * Two lifetimes in one map. `overrides` holds the merged result the resolver reads; the persisted
+ * file (`overrides.ts`) holds the same edits across processes. `overrideProfile` updates both.
  */
 const overrides = new Map<string, SpawnProfile>();
 
-/** Profiles as they are now: the file's entries, with this session's edits applied. */
+/** Profiles as they are now: the file's entries, with every override applied. */
 export function effectiveProfiles(): Record<string, SpawnProfile> {
 	return { ...SPAWN.profiles, ...Object.fromEntries(overrides) };
 }
 
-/** Replace one profile for this session only. Unknown kinds are created. */
+/** Replace one profile. Unknown kinds are created. */
 export function overrideProfile(kind: string, profile: SpawnProfile): void {
 	overrides.set(kind, profile);
 }
 
-/** Undo every session edit, so the file's table applies again. */
+/** Drop every in-memory override, leaving the caller to reload whatever is authoritative. */
 export function clearOverrides(): void {
 	overrides.clear();
 }

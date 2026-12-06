@@ -1,103 +1,222 @@
 /**
- * `/spawn-profiles` — read the profile table, and change it for this session.
+ * `/spawn-profiles` — read the profile table, and change it for every session.
  *
- * Two layers, deliberately kept apart. `profiles.ts` is the source of truth for a fresh process;
- * this command edits an in-memory override so an experiment cannot rot the file. The menu says
- * "session only" everywhere, and `/spawn-profiles reset` drops every override.
+ * Two layers. `profiles.ts` is the shipped default; the JSON file under the agent dir holds only the
+ * fields you edited, and wins per field. So an edit is additive (change a model, keep the mode) and
+ * `/spawn-profiles reset` restores the defaults by deleting the file.
  *
- * The model picker is a scrollable list of the registry's models rather than a text prompt, because
- * a model name is the one thing here that rots and the one thing you cannot type from memory.
+ * Model and mode are pickers, not text prompts: a model name is the one thing here that rots and the
+ * one thing you cannot type from memory, and a mode has exactly seven legal values.
  */
 import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
 import type { TUI } from "@earendil-works/pi-tui";
+import { MODES } from "../frontliner/prompt/modes.ts";
+import { createModelPicker, createOptionPicker, type ModelChoice } from "./picker.ts";
+import {
+	OVERRIDES_FILE,
+	overridesPath,
+	readOverrides,
+	writeOverrides,
+	type ProfilePatch,
+} from "./overrides.ts";
 import {
 	clearOverrides,
 	effectiveProfiles,
 	hasOverrides,
 	overrideProfile,
+	THINKING,
 	type ProfileDiagnostic,
 	type SpawnProfile,
 } from "./profiles.ts";
-import { createModelPicker, type ModelChoice } from "./picker.ts";
+
+/** What one kind can be edited for. Ordered as the menu shows them. */
+const FIELDS = ["model", "thinking", "mode", "description"] as const;
+type Field = (typeof FIELDS)[number];
 
 export function registerProfilesCommand(pi: ExtensionAPI, diagnostics: () => ProfileDiagnostic[]): void {
 	pi.registerCommand("spawn-profiles", {
-		description: "Show spawn profiles and change a kind's model for this session",
+		description: "Show spawn profiles and edit them for every session",
 		handler: async (args: string, ctx: ExtensionContext) => {
 			const verb = args.trim();
 
 			if (verb === "reset") {
+				// Deleting the file is the reset: defaults are what profiles.ts says.
+				const stored = readOverrides();
+				const kinds = Object.keys(stored);
+				if (kinds.length === 0) {
+					ctx.ui.notify("spawn: no overrides to clear — profiles.ts already applies", "info");
+					return;
+				}
+				writeOverrides({}, (message) => ctx.ui.notify(`spawn: ${message}`, "warning"));
 				clearOverrides();
-				ctx.ui.notify("spawn: session overrides cleared — profiles.ts applies again", "info");
+				reload(ctx);
+				ctx.ui.notify(`spawn: cleared overrides for ${kinds.join(", ")} — profiles.ts applies`, "info");
 				return;
 			}
 
 			const profiles = effectiveProfiles();
 			const kinds = Object.keys(profiles);
 
-			// No args and no TUI: print the table, as before. Print mode has no picker to show.
 			if (ctx.mode !== "tui" || verb === "list") {
 				ctx.ui.notify(describe(profiles, diagnostics()), "info");
 				return;
 			}
 
-			// `<kind>` with no model: pick one from the registry.
-			const picked = verb && kinds.includes(verb) ? verb : await chooseKind(ctx, kinds);
-			if (!picked) return;
+			const kind = verb && kinds.includes(verb) ? verb : await chooseKind(ctx, kinds);
+			if (!kind) return;
 
-			const models: ModelChoice[] = ctx.modelRegistry
-				.getAll()
-				.map((m) => ({ id: m.id, provider: m.provider, cost: m.cost }));
-			if (models.length === 0) {
-				ctx.ui.notify("spawn: the model registry is empty; nothing to pick", "warning");
-				return;
-			}
+			const field = await chooseField(ctx, kind, profiles[kind]);
+			if (!field) return;
 
-			const current = profiles[picked]?.model;
-			const chosen = await ctx.ui.custom<string | null>(
-				(tui: TUI, theme: Theme, _kb: unknown, done: (v: string | null) => void) =>
-					createModelPicker({ models, kind: picked, current, tui, theme, done }),
-			);
-			if (!chosen) return;
+			const value = await edit(ctx, kind, field, profiles[kind]);
+			if (value === undefined) return;
 
-			const profile = profiles[picked] ?? { description: picked };
-			overrideProfile(picked, { ...profile, model: chosen });
-			ctx.ui.notify(
-				`spawn: ${picked} now uses ${chosen} — this session only (${profile.model ?? "inherited"} before)`,
-				"info",
-			);
+			const patch: ProfilePatch = { [field]: value } as ProfilePatch;
+			const stored = readOverrides();
+			stored[kind] = { ...stored[kind], ...patch };
+			writeOverrides(stored, (message) => ctx.ui.notify(`spawn: ${message}`, "warning"));
+			clearOverrides();
+			reload(ctx);
+
+			ctx.ui.notify(`spawn: ${kind}.${field} = ${value} — saved to ${overridesPath()}`, "info");
 		},
 	});
 }
 
-/** Ask which kind to edit when the command was called with no argument. */
+/** Re-apply the persisted file onto a clean table, so an edit is visible without a reload. */
+function reload(ctx: ExtensionContext): void {
+	const stored = readOverrides();
+	const base = effectiveProfiles();
+	for (const [kind, patch] of Object.entries(stored)) {
+		overrideProfile(kind, { ...(base[kind] ?? { description: kind }), ...patch });
+	}
+	ctx.ui.notify(
+		hasOverrides()
+			? `spawn: ${Object.keys(stored).length} profile(s) overridden from ${OVERRIDES_FILE}`
+			: `spawn: no overrides; profiles.ts applies`,
+		"info",
+	);
+}
+
 async function chooseKind(ctx: ExtensionContext, kinds: string[]): Promise<string | undefined> {
-	const list = kinds.join(", ");
-	const answer = await ctx.ui.input("Which kind?", `one of: ${list}`);
+	const answer = await ctx.ui.input("Which kind?", `one of: ${kinds.join(", ")}`);
 	if (!answer) return undefined;
 	const kind = answer.trim();
 	if (!kinds.includes(kind)) {
-		ctx.ui.notify(`spawn: unknown kind "${kind}" — configured kinds are: ${list}`, "warning");
+		ctx.ui.notify(`spawn: unknown kind "${kind}" — configured kinds are: ${kinds.join(", ")}`, "warning");
 		return undefined;
 	}
 	return kind;
 }
 
-/** The table as text: what the file says, plus this session's edits and any rot. */
+async function chooseField(
+	ctx: ExtensionContext,
+	kind: string,
+	profile: SpawnProfile | undefined,
+): Promise<Field | undefined> {
+	const current = (field: Field): string => {
+		const value = profile?.[field];
+		return value === undefined ? "unset" : String(value);
+	};
+	const picked = await ctx.ui.custom<string | null>(
+		(tui: TUI, theme: Theme, _kb: unknown, done: (v: string | null) => void) =>
+			createOptionPicker({
+				title: `Edit ${kind}`,
+				options: FIELDS.map((field) => ({
+					value: field,
+					label: field,
+					description: current(field),
+				})),
+				current: undefined,
+				tui,
+				theme,
+				done,
+			}),
+	);
+	return (picked as Field | null) ?? undefined;
+}
+
+/** One value for one field. Tags tell the caller how to parse: pickers return the value directly. */
+async function edit(
+	ctx: ExtensionContext,
+	kind: string,
+	field: Field,
+	profile: SpawnProfile | undefined,
+): Promise<string | undefined> {
+	if (field === "model") {
+		const models: ModelChoice[] = ctx.modelRegistry
+			.getAll()
+			.map((m) => ({ id: m.id, provider: m.provider, cost: m.cost }));
+		if (models.length === 0) {
+			ctx.ui.notify("spawn: the model registry is empty; nothing to pick", "warning");
+			return undefined;
+		}
+		const chosen = await ctx.ui.custom<string | null>(
+			(tui: TUI, theme: Theme, _kb: unknown, done: (v: string | null) => void) =>
+				createModelPicker({ models, kind, current: profile?.model, tui, theme, done }),
+		);
+		return chosen ?? undefined;
+	}
+
+	if (field === "thinking") {
+		const chosen = await ctx.ui.custom<string | null>(
+			(tui: TUI, theme: Theme, _kb: unknown, done: (v: string | null) => void) =>
+				createOptionPicker({
+					title: `Thinking level for ${kind}`,
+					options: THINKING.map((t) => ({ value: t, label: t })),
+					current: profile?.thinking,
+					tui,
+					theme,
+					done,
+				}),
+		);
+		return chosen ?? undefined;
+	}
+
+	if (field === "mode") {
+		const chosen = await ctx.ui.custom<string | null>(
+			(tui: TUI, theme: Theme, _kb: unknown, done: (v: string | null) => void) =>
+				createOptionPicker({
+					title: `Mode for ${kind}`,
+					options: Object.entries(MODES).map(([mode, spec]) => ({
+						value: mode,
+						label: mode,
+						description: spec.when,
+					})),
+					current: profile?.mode,
+					tui,
+					theme,
+					done,
+				}),
+		);
+		return chosen ?? undefined;
+	}
+
+	const answer = await ctx.ui.input(`Description for ${kind}`, profile?.description ?? "");
+	return answer?.trim() || undefined;
+}
+
+/** The table as text: what applies now, its source, and any rot. */
 function describe(profiles: Record<string, SpawnProfile>, found: ProfileDiagnostic[]): string {
 	const lines: string[] = [];
-	const ceiling = "session edits apply until /reload; `/spawn-profiles reset` drops them";
-	lines.push(hasOverrides() ? `(edited this session) ${ceiling}` : ceiling);
+	const stored = readOverrides();
+	lines.push(
+		Object.keys(stored).length > 0
+			? `overrides in ${overridesPath()} apply on top of profiles.ts`
+			: `profiles.ts applies; no overrides in ${OVERRIDES_FILE}`,
+	);
 
 	for (const [kind, profile] of Object.entries(profiles)) {
+		const edited = kind in stored ? " *" : "";
 		const bits = [
 			profile.model ?? "(default model)",
 			profile.thinking ? `thinking ${profile.thinking}` : "inherited thinking",
 			profile.mode ? `mode ${profile.mode}` : "mode auto",
 			profile.tools ? `${profile.tools.length} tools` : "tools inherited",
 		];
-		lines.push(`${kind}: ${bits.join(" · ")}`);
+		lines.push(`${kind}${edited}: ${bits.join(" · ")}`);
 	}
+	if (Object.keys(stored).length > 0) lines.push("(* = edited)");
 
 	if (found.length > 0) {
 		lines.push("", ...found.map((d) => `${d.level}: ${d.kind}: ${d.message}`));

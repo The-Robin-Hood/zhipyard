@@ -8,6 +8,16 @@
 import { clampThinking, resolveKind, validateProfiles, profilesOk, THINKING, type SpawnProfile } from "./profiles.ts";
 import { clearOverrides, effectiveProfiles, overrideProfile, SPAWN } from "./profiles.ts";
 import { priceUsage } from "../zeus/billing.ts";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+	loadOverrides,
+	OVERRIDES_FILE,
+	overridesPath,
+	readOverrides,
+	writeOverrides,
+} from "./overrides.ts";
 
 let failed = 0;
 function check(name: string, fn: () => void): void {
@@ -121,6 +131,46 @@ check("12 · a session edit changes resolution and never the file's table", () =
 	}
 	const reset = resolveKind("review", effectiveProfiles(), "parent/model");
 	assert(reset.ok && reset.model === (before === "inherit" ? "parent/model" : before), `reset gave ${JSON.stringify(reset)}`);
+});
+
+// 13 · overrides persist across processes, sparsely, and JSON wins per field.
+check("13 · overrides persist and JSON wins per field", () => {
+	const tmp = mkdtempSync(join(tmpdir(), "spawn-overrides-"));
+	const previous = process.env.PI_CODING_AGENT_DIR;
+	process.env.PI_CODING_AGENT_DIR = tmp;
+	try {
+		// nothing written yet: the file is absent, not an error
+		assert(overridesPath() === join(tmp, OVERRIDES_FILE), `path was ${overridesPath()}`);
+		assert(Object.keys(readOverrides()).length === 0, "a missing file must read as no overrides");
+
+		// sparse: only the edited field is stored, so the file never forks the whole table
+		writeOverrides({ review: { model: "openrouter/x/y" } });
+		const stored = readOverrides();
+		assert(stored.review?.model === "openrouter/x/y", `got ${JSON.stringify(stored)}`);
+		assert(stored.review?.thinking === undefined, "a sparse patch grew fields it was never given");
+
+		// JSON over TS, per field: the patch wins where set, the table supplies the rest
+		clearOverrides();
+		loadOverrides(SPAWN.profiles);
+		const merged = effectiveProfiles().review;
+		assert(merged?.model === "openrouter/x/y", `override did not reach the table: ${merged?.model}`);
+		assert(merged?.mode === SPAWN.profiles.review?.mode, "an unedited field was overwritten");
+
+		// a corrupt file must not take the tool with it
+		writeFileSync(overridesPath(), "{ not json");
+		assert(Object.keys(readOverrides()).length === 0, "a corrupt file must read as no overrides");
+
+		// an unknown field or a bad value is dropped, not trusted
+		writeFileSync(overridesPath(), JSON.stringify({ review: { model: "ok/z", thinking: "extreme", junk: 1 } }));
+		const cleaned = readOverrides().review;
+		assert(cleaned?.model === "ok/z", "a good field was dropped");
+		assert(cleaned?.thinking === undefined, "an invalid thinking level was kept");
+	} finally {
+		clearOverrides();
+		if (previous === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = previous;
+		rmSync(tmp, { recursive: true, force: true });
+	}
 });
 
 if (failed > 0) {

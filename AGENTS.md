@@ -160,7 +160,8 @@ streamed buffer).
 ## Store contract
 
 - **One** custom entry type: `RECORD_KEY = "zeus-data"`, appended to pi's own session file. No
-  sidecar storage.
+  sidecar storage. (Spawn's `spawn-profiles.json` is not a store section: it is configuration, it
+  outlives every session, and it belongs to the extension rather than to a conversation.)
 - Sections are namespaced slices of one merged record; each write re-appends the whole merged
   object; `restore()` replays the branch and the **last** entry wins per section.
 - `BILL_SECTION` is named `"athena"` — a historical name kept so sessions recorded before the
@@ -258,8 +259,9 @@ profiles.ts   the switchboard. `SPAWN.profiles[kind]` = { model, thinking, mode,
 profiles.check.ts  the resolver's contract: loud miss, ceiling, rot-warning
 tool.ts       `spawn({ kind, task })` — createAgentSession, prompt, dispose
 childMode.ts  the env var carrying the kind's mode into the child's frontliner
-commands.ts   `/spawn-profiles` — the reader *and* a session-only editor
-picker.ts     the model picker: scrollable, type-to-filter, price shown per row
+commands.ts   `/spawn-profiles` — the reader *and* the editor
+overrides.ts  the persisted edits: `spawn-profiles.json` under the agent dir
+picker.ts     the model picker (filter + price) and the plain option picker
 ```
 
 **Resolution is a lookup with a deliberate miss.** `kind` → profile → `default` profile → parent
@@ -270,17 +272,30 @@ typo must not quietly downgrade a `review` to general work on whatever model the
 **The kind is a schema enum**, built from the profile table at load. The model cannot invent a kind,
 the schema documents the choices, and the unknown-kind error path stops being reachable.
 
-**Two layers, and an edit never reaches the file.** `SPAWN.profiles` is the source of truth for a
-fresh process. `/spawn-profiles` edits a process-memory override (`overrideProfile`), and
-`effectiveProfiles()` is the merged table every consumer reads — the resolver, the schema, the
-diagnostics. `clearOverrides()` (via `/spawn-profiles reset`) drops them all. This is the same rule
-as `clearMirror`: module state survives `/new`, so what seeds it must be able to zero it. A menu
-that rewrote a TypeScript module would be a worse editor than the editor, which is why it does not.
+**Two layers, and an edit never touches the TypeScript.** `SPAWN.profiles` in `profiles.ts` is the
+shipped default. `/spawn-profiles` writes to `spawn-profiles.json` in the agent directory
+(`PI_CODING_AGENT_DIR`, else `~/.config/agent`), and `effectiveProfiles()` is the merged table every
+consumer reads — the resolver, the schema, the diagnostics.
+
+**The file is sparse, and JSON wins per field.** Only the fields you edited are stored, so
+`profiles.ts` stays readable as the defaults and deleting the JSON restores them. A patch that sets
+`model` leaves `thinking` to the file. A full copy would make two tables that disagree the moment
+either is edited — that is the whole reason it is sparse.
+
+**The file is untrusted input.** `readOverrides` drops unknown fields and invalid values (a thinking
+level that is not in `THINKING`, a mode not in `MODES`), and a corrupt or missing file reads as *no
+overrides* rather than failing the package. A config file that does not parse must never take the
+`spawn` tool down with it.
+
+**Loaded before the tool is registered.** `loadOverrides` runs first in `index.ts` because the kind
+enum is built from the table at registration; a kind that exists only in the JSON has to be in the
+table before that build. An edit made through the command re-applies the file onto a clean table, so
+it takes effect on the next `spawn`, no reload.
 
 **A kind created mid-session is not in the schema enum.** The enum is built once at registration, so
-a kind typed in via an override resolves but cannot be *requested* by the model. That is the
-intended trade — the enum is what stops the model inventing kinds. Creating a kind permanently means
-editing `profiles.ts` and `/reload`.
+a kind present only in the overrides resolves but cannot be *requested* by the model. That is the
+intended trade — the enum is what stops the model inventing kinds. Creating a kind requires an edit
+before the extension loads, i.e. `/reload` after writing the JSON.
 
 **Thinking is bounded**, `SPAWN.thinkingCeiling`, because a level the model rejects fails at request
 time deep inside a run. Clamped at resolve, warned at validation.
@@ -290,10 +305,11 @@ time deep inside a run. Clamped at resolve, warned at validation.
 profile is an *error* (the model cannot pick an undescribed kind). Same shape as the old synth
 diagnostics.
 
-**Editing a profile needs `/reload` — or does not, depending on which.** `profiles.ts` is a module,
-read at load. A change to the file is invisible until `/reload`. A change made through
-`/spawn-profiles` is a runtime override and takes effect on the next `spawn`, no reload. If a spawn
-still uses the model you just replaced in the file, the process is running the old table.
+**Editing a profile needs `/reload` only for `profiles.ts`.** A change to the file is invisible until
+`/reload`. A change made through `/spawn-profiles` is written to the JSON and takes effect on the
+next `spawn` in **every** session, not just this one. If a spawn still uses the model you just
+replaced in `profiles.ts`, the process is running the old table; if it ignores a JSON edit, the file
+was not writable.
 
 **Mode inheritance is one line, in frontliner.** A child is a fresh process with its own frontliner
 runtime, so its router runs from scratch. The kind's `mode` travels as `ZHIPYARD_CHILD_MODE`, and
