@@ -11,10 +11,11 @@ import { state } from "../state";
 import { refreshContext } from "../helpers/context";
 import { installZLayout, restoreDefaultLayout } from "../ui/layout";
 import { applyRecord, clearMirror } from "../ui/data";
-import { priceRequest } from "../billing";
+import { priceRequest, resetBillingSession } from "../billing";
 import { readBill, readSection, restore } from "../store";
 import { CHILD_SECTION, type ChildSpendRecord } from "../childSpend";
 import { modelRef, onRefined } from "./billing";
+import { resetChildSpend } from "./childSpend";
 import { clearBusy, clearNoticeTimer } from "../ui/notifier";
 import { bindThinkingToggle, closeThinkingPanel, unbindThinkingToggle } from "../ui/thinking";
 
@@ -23,6 +24,9 @@ export function zSessionStart(pi: ExtensionAPI, ctx: ExtensionContext) {
 	state.sawSessionInput = false;
 	state.namingInFlight = false;
 	state.sessionGeneration++;
+	// a new session must not inherit the last one's routing or its accrued tool ids
+	resetBillingSession();
+	resetChildSpend();
 	// rebuild the persisted record before anything reads it — in every mode
 	restore(ctx);
 	if (ctx.mode !== "tui") return;

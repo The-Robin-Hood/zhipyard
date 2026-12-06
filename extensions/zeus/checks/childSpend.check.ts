@@ -11,6 +11,7 @@
  */
 import { accrueSpend, emptySpend, spendFromResult } from "../childSpend.ts";
 import { spawnRenderer } from "../ui/spawn.ts";
+import { resetChildSpend, zChildSpend } from "../handlers/childSpend.ts";
 
 let failures = 0;
 function check(name: string, fn: () => void): void {
@@ -147,6 +148,34 @@ check("a tool that is not spawn is left alone", () => {
 	const sentinel = { renderResult: () => undefined } as never;
 	const resolved = spawnRenderer("bash", () => sentinel);
 	assert(resolved === sentinel, "zeus overrode a tool it does not own");
+});
+
+// A tool call id is per-session. The dedupe set is process memory, so without a reset an id
+// reused after /new would be swallowed and the child's cost lost.
+check("a tool call id reused after /new still accrues", () => {
+	const appended: unknown[] = [];
+	type Handler = (event: unknown, ctx: unknown) => void;
+	let handler: Handler | undefined;
+	const pi = {
+		appendEntry: (_key: string, data: unknown) => appended.push(data),
+		on: (_name: string, h: Handler) => {
+			handler = h;
+		},
+	} as never;
+	zChildSpend(pi);
+
+	assert(handler, "zChildSpend registered no tool_result handler");
+
+	const event = { toolName: "spawn", toolCallId: "call-1", details: settled(0.0042) };
+	handler!(event, {});
+	const afterFirst = appended.length;
+	handler!(event, {});
+	assert(appended.length === afterFirst, "a redelivered result double-counted");
+
+	// a new session: same id, and it must count again
+	resetChildSpend();
+	handler!(event, {});
+	assert(appended.length === afterFirst + 1, "an id reused after /new was swallowed — the cost was lost");
 });
 
 if (failures > 0) {

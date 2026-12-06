@@ -24,6 +24,11 @@ type ToolResultEvent = {
 /** Tool results already accrued, so a redelivered event cannot double-count. */
 const accrued = new Set<string>();
 
+/** session_start: tool call ids are per-session, so the dedupe set must start empty. */
+export function resetChildSpend(): void {
+	accrued.clear();
+}
+
 export function zChildSpend(pi: ExtensionAPI): void {
 	pi.on("tool_result", (_event, _ctx) => {
 		const e = _event as ToolResultEvent;

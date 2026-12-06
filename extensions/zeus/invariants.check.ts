@@ -13,6 +13,7 @@ import { MODES } from "../frontliner/prompt/modes.ts";
 import { layersForSignals } from "../frontliner/prompt/routing.ts";
 import { BILL_SECTION, RECORD_KEY, UI_SECTION } from "./store.ts";
 import { CHILD_SECTION } from "./childSpend.ts";
+import { captureHost, priceUsage, resetBillingSession } from "./billing.ts";
 
 // 1 · persisted section names are frozen. Older sessions wrote under these; a rename orphans them.
 {
@@ -97,6 +98,27 @@ import { CHILD_SECTION } from "./childSpend.ts";
 		"a profile that claims authority must be refused",
 	);
 	console.log("4 · personality cannot claim authority ok");
+}
+
+// 5 · a new session must not inherit the last one's routing. `host` is process memory, so an
+// unreset value prices an OpenRouter child at the previous session's upstream. Without a cached
+// rate for `model@host` it still falls back to catalog rates, so the reset is invisible to a
+// price — only presence of the call in the flow is checkable here.
+{
+	const model = {
+		provider: "openrouter",
+		id: "z-ai/glm-5.2",
+		cost: { input: 1, output: 2, cacheRead: 0.5 },
+	} as const;
+	const usage = { input: 1_000_000, output: 0, cacheRead: 0, cacheWrite: 0 };
+
+	// a captured upstream must not change a price it has no rates for
+	captureHost({ provider: "openrouter", data: { provider: "SomeUpstream" } });
+	assert.equal(priceUsage(usage, model), 1, "an unresolved upstream falls back to catalog rates");
+
+	resetBillingSession();
+	assert.equal(priceUsage(usage, model), 1, "reset leaves catalog pricing intact");
+	console.log("5 · billing reset is safe to run at session start ok");
 }
 
 console.log("ALL INVARIANT CHECKS PASSED");
