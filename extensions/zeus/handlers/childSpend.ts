@@ -30,7 +30,7 @@ export function resetChildSpend(): void {
 }
 
 export function zChildSpend(pi: ExtensionAPI): void {
-	pi.on("tool_result", (_event, _ctx) => {
+	pi.on("tool_result", (_event, ctx) => {
 		const e = _event as ToolResultEvent;
 		if (e.toolName !== "spawn") return;
 		// An errored child still spent tokens — a timeout has spent a lot. Meter it if it reported
@@ -49,6 +49,31 @@ export function zChildSpend(pi: ExtensionAPI): void {
 
 		const next = accrueSpend(readSpend(), spend);
 		writeSection(pi, CHILD_SECTION, next);
+
+		// Tell pi about the child's spend too. A child runs in its own session, so its usage is in no
+		// entry of ours; without this the footer's total stops short of what the provider billed. The
+		// section above still carries it so the header can show the +N badge and explain the jump.
+		//
+		// `appendUsage` is pi 1.8.0. The dev install pins 1.3.0, whose types do not declare it, so the
+		// call needs a widening cast: the runtime has it, the stale .d.ts does not. Drop the cast once
+		// `node_modules` matches the bundled pi.
+		const appendUsage = (pi as unknown as { appendUsage?: (r: unknown) => void }).appendUsage;
+		appendUsage?.call(pi, {
+			kind: "subagent",
+			provider: spend.provider,
+			model: spend.modelId,
+			usage: {
+				input: spend.input,
+				output: spend.output,
+				cacheRead: spend.cacheRead,
+				cacheWrite: spend.cacheWrite,
+				totalTokens: spend.input + spend.output + spend.cacheRead + spend.cacheWrite,
+				// The child reports one total, not a split; put it in `total` only. pi sums
+				// `cost.total`, and inventing a split would claim a precision spawn does not have.
+				cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: spend.cost },
+			},
+			note: spend.kind,
+		});
 
 		// The header reads this; the bill's own totals are untouched by design.
 		state.childSpend = { cost: next.totalCost, count: next.count };

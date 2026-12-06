@@ -108,7 +108,7 @@ import { captureHost, priceRequest, priceUsage, resetBillingSession } from "./bi
 	const model = {
 		provider: "openrouter",
 		id: "z-ai/glm-5.2",
-		cost: { input: 1, output: 2, cacheRead: 0.5 },
+		cost: { input: 1, output: 2, cacheRead: 0.5, cacheWrite: 1.25 },
 	} as const;
 	const usage = { input: 1_000_000, output: 0, cacheRead: 0, cacheWrite: 0 };
 
@@ -125,8 +125,8 @@ import { captureHost, priceRequest, priceUsage, resetBillingSession } from "./bi
 //     request at the rates it ran under; computing it as apply(totals..., currentRates) rewrote the
 //     whole session's cost every time the model changed. Drives the real priceRequest.
 {
-	const cheap = { input: 1, output: 1, cacheRead: 0 };
-	const dear = { input: 100, output: 100, cacheRead: 0 };
+	const cheap = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 };
+	const dear = { input: 100, output: 100, cacheRead: 0, cacheWrite: 0 };
 	const model = (id: string, cost: typeof cheap) => ({ provider: "sometest", id, cost });
 	const entries: unknown[] = [];
 	const ctx = {
@@ -151,6 +151,46 @@ import { captureHost, priceRequest, priceUsage, resetBillingSession } from "./bi
 	// history $2 + this request $200 = $202. The old bug gave (2M in * 100 + 2M out * 100)/1e6 = 400.
 	assert.equal(Math.round(second.totalCost), 202, "history keeps the rates it ran under");
 	console.log("6 · a model switch does not reprice history ok");
+}
+
+// 7 · cache writes are billed. `apply` used to price input, output and cache *read* only, so a
+//     provider that bills writes (Anthropic, and OpenRouter on its behalf) had those tokens counted
+//     in the totals and charged nothing — the header then disagreed with pi's own footer. A write
+//     costs more than a read on every provider that bills it, so the two rates are separate.
+{
+	const model = {
+		provider: "sometest",
+		id: "writer",
+		// 10/M in, 40/M out, 1/M read, 12.5/M written — Anthropic-shaped.
+		cost: { input: 10, output: 40, cacheRead: 1, cacheWrite: 12.5 },
+	};
+	const entries: unknown[] = [];
+	const ctx = {
+		sessionManager: { getEntries: () => entries, getBranch: () => entries },
+		modelRegistry: { getModelOfType: () => model },
+		model: undefined,
+	};
+	const pi = { appendEntry: () => {} };
+	const req = { input: 0, output: 0, cacheRead: 0, cacheWrite: 1_000_000 };
+
+	// 1M written at $12.5/M = $12.5. Ignoring the write rate gave $0.
+	assert.equal(priceUsage(req, model), 12.5, "a cache write is billed at the write rate");
+
+	// A read is still the read rate: the two must not collapse into one field.
+	assert.equal(priceUsage({ cacheRead: 1_000_000 }, model), 1, "a cache read stays on the read rate");
+
+	const rec = priceRequest(pi as never, ctx as never, req, model);
+	assert.equal(Math.round(rec.cost * 10) / 10, 12.5, "the persisted record carries the write cost");
+	assert.equal(rec.provider.cacheWriteCostPerM, 12.5, "the write rate is persisted with the record");
+
+	// An upstream refine can only price what the endpoints payload lists, and it lists no cache-write
+	// rate. That must fall back to the catalog rate, never to zero — zero made every write free.
+	captureHost({ provider: "openrouter", data: { provider: "Upstream" } });
+	const refined = priceUsage(req, { ...model, provider: "openrouter" });
+	assert.equal(refined, 12.5, "an unlisted write rate keeps the catalog rate, not zero");
+	resetBillingSession();
+
+	console.log("7 · cache writes are billed at their own rate ok");
 }
 
 console.log("ALL INVARIANT CHECKS PASSED");

@@ -17,8 +17,11 @@ export const CHILD_SECTION = "child-spend";
 /** One child's settled cost, as `spawn` reported it. */
 export interface ChildSpend {
 	kind: string;
-	/** `provider/id` the child actually ran on. */
+	/** `provider/id` the child actually ran on, or a sentinel like `parent default`. */
 	model: string;
+	/** Split of {@link model}, so the spend can be metered under its own provider. */
+	provider: string;
+	modelId: string;
 	input: number;
 	output: number;
 	cacheRead: number;
@@ -93,9 +96,15 @@ export function spendFromResult(details: unknown): ChildSpend | undefined {
 
 	const usage = (d.usage ?? {}) as Record<string, unknown>;
 	const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+	// `model` is `provider/id`, except for the inheritance sentinel ("parent default"), which has no
+	// provider. Splitting on the first `/` keeps a model id containing slashes intact.
+	const slash = d.model.indexOf("/");
+	const [provider, modelId] = slash === -1 ? ["unknown", d.model] : [d.model.slice(0, slash), d.model.slice(slash + 1)];
 	return {
 		kind: d.kind,
 		model: d.model,
+		provider,
+		modelId,
 		input: num(usage.input),
 		output: num(usage.output),
 		cacheRead: num(usage.cacheRead),

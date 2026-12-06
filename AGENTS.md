@@ -83,7 +83,13 @@ message_end with usage
   because that couples two sessions to save a rounding error.
 - `resetBillingSession()` clears `host` at `session_start`: it is process memory and `/new` reuses
   the process, so without it a new session inherits the old one's routing.
-- Cache writes are never billed as cost; totals track them separately.
+- **Cache writes are billed at their own rate.** `rates.cache` is the *read* rate; `cacheWrite` is
+  separate, because a write costs more than a read on every provider that bills it. The persisted
+  field is `provider.cacheWriteCostPerM` (optional, so records written before it restore). The
+  OpenRouter endpoints payload lists no write rate, so a refine inherits the catalog one — using 0
+  there made every write free once a refine landed.
+- **`sumHistory` prices each entry at its own model's rates**, looked up through
+  `ctx.modelRegistry.getModelOfType` from the `provider`/`model` that ride every assistant message.
 
 ### Naming
 
@@ -172,10 +178,14 @@ streamed buffer).
   merge restore their history. **Never rename it, never rename shapes already persisted.** New
   fields are fine; renamed fields orphans old sessions.
 - `CHILD_SECTION` ("child-spend") holds what spawned children cost: a running total plus the last
-  20 children. Separate from `athena` on purpose — a child runs in its own session, so its usage
-  never reaches `sumHistory`, and folding two kinds of spend into one number would make a restore on
-  a branch without the child record silently drop it. The header shows the total as `+N <cost>` so a
-  jump in the bar is explained rather than mysterious.
+  20 children. A child runs in its own session, so its usage is in no entry `sumHistory` scans, and
+  the section is what the header's `+N <cost>` badge reads — the badge explains the jump in the bar.
+- **Child spend also goes to pi, via `pi.appendUsage`.** The section alone left pi's footer total
+  short of what the provider billed, so the two totals disagreed with nothing telling the user. A
+  `usage` entry rides the branch like any other, which is exactly what `appendUsage` is for. It is a
+  pi 1.8.0 API and the dev install pins 1.3.0, so the call site widens `pi` — drop the cast when
+  `node_modules` catches up. `usage.cost.total` carries the child's cost and the split stays zero:
+  spawn reports one number, and inventing a breakdown would claim precision it lacks.
 - `UI_SECTION` ("iris") holds the skin's choices. The once-only "claim `ZEUS.theme`" marker is
   **not** here: it is a file, `zeus-theme-adopted` in the agent dir. A section spans one session, so
   the marker could not see its own earlier claim and zeus re-claimed a theme the user had reverted.

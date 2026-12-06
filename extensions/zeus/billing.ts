@@ -19,7 +19,10 @@ const OPENROUTER_ENDPOINTS = "https://openrouter.ai/api/v1/models";
 interface Rates {
 	input: number;
 	output: number;
+	/** Cache *read* rate. Kept as `cache` so the persisted `cacheCostPerM` needs no rename. */
 	cache: number;
+	/** Cache *write* rate. A write costs more than a read on every provider that bills it. */
+	cacheWrite: number;
 	label: string;
 }
 
@@ -86,7 +89,8 @@ export function priceRequest(
 		const generation = state.sessionGeneration;
 		const task = fetchEndpoints(model?.id ?? "")
 			.then((endpoints) => {
-				const rates = ratesForHost(endpoints, billedHost);
+				// The catalog rates for this model supply anything the endpoint payload omits.
+				const rates = ratesForHost(endpoints, billedHost, catalogRates(model as { cost: { input: number; output: number; cacheRead: number; cacheWrite: number } }));
 				if (!rates) return;
 				rateCache.set(key, rates);
 				if (state.sessionGeneration !== generation) return;
@@ -105,7 +109,7 @@ export function priceRequest(
 						outputCostPerM: rates.output,
 						cacheCostPerM: rates.cache,
 					},
-					cost: apply(usage?.input ?? 0, usage?.output ?? 0, usage?.cacheRead ?? 0, rates),
+					cost: apply(usage?.input ?? 0, usage?.output ?? 0, usage?.cacheRead ?? 0, usage?.cacheWrite ?? 0, rates),
 				};
 				// Keep the running total consistent with the corrected request price.
 				refined.totalCost = current.totalCost - current.cost + refined.cost;
@@ -136,28 +140,30 @@ function buildRecord(usage: Usage | undefined, model: ModelRef | undefined, tota
 			inputCostPerM: rates.input,
 			outputCostPerM: rates.output,
 			cacheCostPerM: rates.cache,
+			cacheWriteCostPerM: rates.cacheWrite,
 		},
 		inputToken: input,
 		outputToken: output,
 		cacheReadToken: cacheRead,
 		cacheWriteToken: cacheWrite,
-		cost: apply(input, output, cacheRead, rates),
+		cost: apply(input, output, cacheRead, cacheWrite, rates),
 		totalInputToken: totals.input + input,
 		totalOutputToken: totals.output + output,
 		totalCacheReadToken: totals.cacheRead + cacheRead,
 		totalCacheWriteToken: totals.cacheWrite + cacheWrite,
 		// The history at the rates each request actually ran at, plus this one. Never
 		// `apply(totals..., rates)` — that repriced every past request at the current model.
-		totalCost: totals.cost + apply(input, output, cacheRead, rates),
+		totalCost: totals.cost + apply(input, output, cacheRead, cacheWrite, rates),
 	};
 }
 
 /** The model's own published rates. Used for a past request, which keeps its own price. */
-function catalogRates(model: { cost: { input: number; output: number; cacheRead: number } }): Rates {
+function catalogRates(model: { cost: { input: number; output: number; cacheRead: number; cacheWrite: number } }): Rates {
 	return {
 		input: model.cost.input,
 		output: model.cost.output,
 		cache: model.cost.cacheRead,
+		cacheWrite: model.cost.cacheWrite,
 		label: "catalog",
 	};
 }
@@ -172,13 +178,17 @@ function resolveRates(model: ModelRef | undefined): Rates {
 		input: model?.cost.input ?? 0,
 		output: model?.cost.output ?? 0,
 		cache: model?.cost.cacheRead ?? 0,
+		cacheWrite: model?.cost.cacheWrite ?? 0,
 		label: host ?? model?.provider ?? "unknown",
 	};
 }
 
-/** Session cost at the given per-M rates; cache writes are excluded. */
-function apply(input: number, output: number, cacheRead: number, rates: Rates): number {
-	return (input * rates.input + output * rates.output + cacheRead * rates.cache) / 1e6;
+/**
+ * Cost of one request at the given per-M rates. Cache writes are billed as their own rate, not
+ * folded into reads: every provider that bills them charges more for a write than for a read.
+ */
+function apply(input: number, output: number, cacheRead: number, cacheWrite: number, rates: Rates): number {
+	return (input * rates.input + output * rates.output + cacheRead * rates.cache + cacheWrite * rates.cacheWrite) / 1e6;
 }
 
 /**
@@ -189,7 +199,7 @@ function apply(input: number, output: number, cacheRead: number, rates: Rates): 
  * the caller can say "cost unknown" rather than printing a fabricated number.
  */
 export function priceUsage(usage: Usage, model: ModelRef | undefined): number {
-	return apply(usage.input ?? 0, usage.output ?? 0, usage.cacheRead ?? 0, resolveRates(model));
+	return apply(usage.input ?? 0, usage.output ?? 0, usage.cacheRead ?? 0, usage.cacheWrite ?? 0, resolveRates(model));
 }
 
 /** Sum billed usage over every session entry (requests, compaction, summaries). */
@@ -207,7 +217,7 @@ function sumHistory(ctx: ExtensionContext): Totals {
 		totals.output += usage.output ?? 0;
 		totals.cacheRead += usage.cacheRead ?? 0;
 		totals.cacheWrite += usage.cacheWrite ?? 0;
-		totals.cost += apply(usage.input ?? 0, usage.output ?? 0, usage.cacheRead ?? 0, rates);
+		totals.cost += apply(usage.input ?? 0, usage.output ?? 0, usage.cacheRead ?? 0, usage.cacheWrite ?? 0, rates);
 	};
 	/** The catalog rates for the model that produced this entry, else the current model's. */
 	const ratesFor = (provider?: string, id?: string): Rates => {
@@ -250,8 +260,11 @@ function fetchEndpoints(modelId: string): Promise<Endpoint[]> {
 	return task;
 }
 
-/** Rates of the endpoint served by `host`, when listed. */
-function ratesForHost(endpoints: Endpoint[], host: string | undefined): Rates | undefined {
+/**
+ * Rates of the endpoint served by `host`, when listed. `catalog` supplies the cache-write rate,
+ * which the endpoints payload does not carry — inheriting it keeps a refine from making writes free.
+ */
+function ratesForHost(endpoints: Endpoint[], host: string | undefined, catalog: Rates): Rates | undefined {
 	const endpoint = endpoints.find((e) => e.provider_name === host);
 	const prompt = Number(endpoint?.pricing?.prompt);
 	const completion = Number(endpoint?.pricing?.completion);
@@ -260,5 +273,8 @@ function ratesForHost(endpoints: Endpoint[], host: string | undefined): Rates | 
 	// NaN, so the guard has to come before the finite check.
 	const cacheRead = endpoint?.pricing?.input_cache_read === undefined ? 0 : Number(endpoint.pricing.input_cache_read);
 	if (!host || !Number.isFinite(prompt) || !Number.isFinite(completion) || !Number.isFinite(cacheRead)) return undefined;
-	return { input: prompt * 1e6, output: completion * 1e6, cache: cacheRead * 1e6, label: host };
+	// The endpoints payload carries no cache-write price, so it cannot refine that one. Use the
+	// catalog rate rather than 0, which would make the whole session's writes free once a refine
+	// landed.
+	return { input: prompt * 1e6, output: completion * 1e6, cache: cacheRead * 1e6, cacheWrite: catalog.cacheWrite, label: host };
 }

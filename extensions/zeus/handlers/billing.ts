@@ -27,6 +27,7 @@ export function modelRef(ctx: ExtensionContext): ModelRef | undefined {
 				input: ctx.model.cost.input,
 				output: ctx.model.cost.output,
 				cacheRead: ctx.model.cost.cacheRead,
+				cacheWrite: ctx.model.cost.cacheWrite,
 			},
 		}
 		: undefined;

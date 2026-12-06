@@ -208,6 +208,33 @@ check("an errored child that reported usage is still metered", () => {
 	assert(appended.length === 1, "a timed-out child's spend was dropped because the result was an error");
 });
 
+// A child's spend must reach pi's own totals, not only zeus's section. The child runs in its own
+// session, so none of its usage is in an entry pi scans; without appendUsage the footer's total
+// stops short of what the provider billed, and the header's total disagreed with pi's.
+check("a child's spend is reported to pi with appendUsage", () => {
+	let handler: ((event: unknown, ctx: unknown) => void) | undefined;
+	const usage: unknown[] = [];
+	const pi = {
+		on: (name: string, fn: (e: unknown, c: unknown) => void) => {
+			if (name === "tool_result") handler = fn;
+		},
+		appendEntry: () => {},
+		appendUsage: (r: unknown) => usage.push(r),
+	};
+	resetChildSpend();
+	zChildSpend(pi as never);
+	assert(handler, "zChildSpend did not subscribe to tool_result");
+
+	handler!(
+		{ toolName: "spawn", toolCallId: "call-usage", details: settled(0.0091), content: [] },
+		{},
+	);
+	assert(usage.length === 1, "the child's spend never reached pi's totals");
+	const rec = usage[0] as { provider: string; model: string; usage: { cost: { total: number } } };
+	assert(rec.provider === "openrouter", `the record must name the child's provider, got ${rec.provider}`);
+	assert(rec.usage.cost.total === 0.0091, "the child's cost must ride the usage entry");
+});
+
 if (failures > 0) {
 	console.log(`\n${failures} failing`);
 	process.exit(1);

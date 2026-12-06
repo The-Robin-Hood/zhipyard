@@ -12,13 +12,13 @@ export interface Usage {
 export interface ModelRef {
 	id: string;
 	provider: string;
-	cost: { input: number; output: number; cacheRead: number };
+	cost: { input: number; output: number; cacheRead: number; cacheWrite: number };
 }
 
 /** One billed request plus the running session totals, persisted under the
  * `athena` section of `zeus-data`. */
 export interface BillRecord {
-	provider: { name: string; inputCostPerM: number; outputCostPerM: number; cacheCostPerM: number };
+	provider: { name: string; inputCostPerM: number; outputCostPerM: number; cacheCostPerM: number; cacheWriteCostPerM?: number };
 	inputToken: number;
 	outputToken: number;
 	cacheReadToken: number;
