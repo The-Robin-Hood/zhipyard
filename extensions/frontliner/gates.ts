@@ -3,7 +3,7 @@ import { isToolCallEventType, type ExtensionContext, type ToolCallEvent } from "
 import { isAbsolute, relative, resolve } from "node:path";
 import { FRONTLINER, GATES } from "./config.ts";
 import { judgeCommand, riskyCommand } from "./judge.ts";
-import { guardState, lastTask } from "./state.ts";
+import { guardState } from "./state.ts";
 
 type Verdict = { block: true; reason: string } | undefined;
 
@@ -34,7 +34,7 @@ export async function gate(event: ToolCallEvent, ctx: ExtensionContext): Promise
 		if (statik) return confirm(ctx, "Blocked command", `on the static list: ${statik}`, command, key);
 
 		if (!GATES.classifier.enabled) return undefined;
-		const judgment = await judgeCommand(ctx, command, lastTask());
+		const judgment = await judgeCommand(ctx, command);
 		if (judgment.outcome === "clear") {
 			approved.add(key);
 			// A downgraded clear is a decision made for want of a prompt. Record it.

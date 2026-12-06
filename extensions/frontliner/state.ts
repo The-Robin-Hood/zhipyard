@@ -22,15 +22,3 @@ export const modeState: { pinned: Mode | undefined; current: Mode | undefined; r
 
 /** Call gates on for this run. Seeded from config, flipped by `/frontliner-guard`. */
 export const guardState = { enabled: FRONTLINER.guard };
-
-/** The user's last message, trimmed. The classifier judges a command against this and nothing else. */
-let task: string | undefined;
-
-export function setTask(text: string): void {
-	const trimmed = text.trim();
-	if (trimmed) task = trimmed;
-}
-
-export function lastTask(): string | undefined {
-	return task;
-}

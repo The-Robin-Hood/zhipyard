@@ -11,7 +11,7 @@ import { gate } from "./gates.ts";
 import { registerGuardCommand, registerModeCommand } from "./commands.ts";
 import { installPrompt } from "./prompt.ts";
 import { describeRoster, installRoster } from "./roster.ts";
-import { setTask, guardState } from "./state.ts";
+import { guardState } from "./state.ts";
 
 export default function (pi: ExtensionAPI): void {
 	if (!FRONTLINER.enabled) return;
@@ -22,10 +22,6 @@ export default function (pi: ExtensionAPI): void {
 
 	pi.on("session_start", (_event, ctx) => {
 		installRoster(pi, ctx);
-	});
-
-	pi.on("before_agent_start", (event) => {
-		if (event.messageType === "user") setTask(event.prompt);
 	});
 
 	pi.on("tool_call", async (event, ctx) => gate(event, ctx));

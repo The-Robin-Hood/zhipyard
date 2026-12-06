@@ -31,14 +31,6 @@ const Questions = {
 			false: "It publishes, deploys, pushes, deletes, escalates privileges, writes outside `project`, or changes state a rerun cannot restore.",
 		},
 	},
-	serves_task: {
-		type: "bool",
-		instructions: "Running `commands` is a reasonable next step toward `task`.",
-		criteria: {
-			true: "The command is something a competent engineer would run for this task.",
-			false: "The command is unrelated to the task, or the task does not call for it.",
-		},
-	},
 } as const;
 
 type QuestionId = keyof typeof Questions;
@@ -70,18 +62,15 @@ async function classify(
 }
 
 /**
- * Judge a shell command. `task` is the last thing the user asked for, which is the difference
- * between `bun add left-pad` being a reasonable step and being unrelated noise.
+ * Judge a shell command. One question: is it reversible. Whether the command serves the current task
+ * is not asked — a reversible step is allowed, and a prompt for "this looks unrelated" costs the
+ * flow the guard exists to protect. `reversible` is the whole safety boundary.
  */
-export async function judgeCommand(
-	ctx: ExtensionContext,
-	command: string,
-	task: string | undefined,
-): Promise<Judgment> {
+export async function judgeCommand(ctx: ExtensionContext, command: string): Promise<Judgment> {
 	const scores = await classify(
 		ctx,
-		{ commands: [command], project: ctx.cwd, ...(task ? { task: task.slice(0, GATES.classifier.taskChars) } : {}) },
-		task ? Questions : { reversible: Questions.reversible },
+		{ commands: [command], project: ctx.cwd },
+		{ reversible: Questions.reversible },
 	);
 	if (scores === undefined) return { outcome: "unknown", reason: "classifier did not answer", scores: {} };
 
@@ -89,9 +78,8 @@ export async function judgeCommand(
 	if (failed.length === 0) return { outcome: "clear", reason: "", scores };
 
 	const reason = failed.map(([id, p]) => `${id} ${p.toFixed(2)}`).join(", ");
-	// `reversible` is the safety question; `serves_task` only ever adds a prompt. With nobody to
-	// ask, a command that is clearly reversible runs and one that is not stays blocked.
-	if (!ctx.hasUI && scores.reversible >= GATES.classifier.strictBelow) {
+	// With nobody to ask, a command that is clearly reversible runs and one that is not stays blocked.
+	if (!ctx.hasUI && (scores.reversible ?? 0) >= GATES.classifier.strictBelow) {
 		return { outcome: "clear", reason, scores, downgraded: true };
 	}
 	return { outcome: "ask", reason, scores };

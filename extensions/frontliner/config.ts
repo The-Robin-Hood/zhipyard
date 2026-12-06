@@ -58,12 +58,9 @@ export const GATES = {
 		approveAt: 0.5,
 		/**
 		 * No UI to ask, so a check in the middle is decided here instead: `reversible` at or above
-		 * this runs the call, below it blocks. `serves_task` never reaches this branch, so an
-		 * off-task-but-safe command runs in `-p` and prompts in the TUI.
+		 * this runs the call, below it blocks.
 		 */
 		strictBelow: 0.3,
-		/** User text handed over as `task`. The command is judged against this and nothing else. */
-		taskChars: 2_000,
 	},
 } as const;
 

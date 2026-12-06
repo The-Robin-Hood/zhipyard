@@ -354,9 +354,11 @@ The run posture, independent of zeus: it owns the **tool roster**, the **system 
   carries a reason and is emitted as a `frontliner:mode` event; zeus's footer mirrors it
   (`zeus/handlers/mode.ts` — dynamic import; frontliner is a sibling, not a dependency).
 - `gates.ts` is the guard, two tiers: a static deny list decided in code (never delegated to the
-  classifier, never cleared by it) and a classifier judging `reversible` + `serves_task` for
-  everything else. Every failure mode fails closed; in `-p` a clearly reversible call runs logged
-  instead of asking nobody. `approved` caches one user yes per command/path, per process.
+  classifier, never cleared by it) and a classifier judging one question — `reversible` — for
+  everything else. `serves_task` was removed: it only ever added a prompt, so every reversible step
+  was interrupted for looking off-task. The purpose is to stop dangerous code, not to audit intent.
+  Every failure mode fails closed; in `-p` a clearly reversible call runs logged instead of asking
+  nobody. `approved` caches one user yes per command/path, per process.
 
 Commands: `/frontliner` (status), `/frontliner-mode` (pin/auto), `/frontliner-guard` (toggle the
 whole guard for this run — process memory, re-seeded from `FRONTLINER.guard` on start).
