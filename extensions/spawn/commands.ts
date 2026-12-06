@@ -9,11 +9,14 @@
  * one thing you cannot type from memory, and a mode has exactly seven legal values.
  */
 import type { ExtensionAPI, ExtensionContext, Theme } from "@earendil-works/pi-coding-agent";
+import { unlinkSync } from "node:fs";
 import type { TUI } from "@earendil-works/pi-tui";
 import { MODES } from "../frontliner/prompt/modes.ts";
 import { createModelPicker, createOptionPicker, type ModelChoice } from "./picker.ts";
 import {
+	loadOverrides,
 	OVERRIDES_FILE,
+	overridesExist,
 	overridesPath,
 	readOverrides,
 	writeOverrides,
@@ -24,6 +27,7 @@ import {
 	effectiveProfiles,
 	hasOverrides,
 	overrideProfile,
+	SPAWN,
 	THINKING,
 	type ProfileDiagnostic,
 	type SpawnProfile,
@@ -40,17 +44,23 @@ export function registerProfilesCommand(pi: ExtensionAPI, diagnostics: () => Pro
 			const verb = args.trim();
 
 			if (verb === "reset") {
-				// Deleting the file is the reset: defaults are what profiles.ts says.
-				const stored = readOverrides();
-				const kinds = Object.keys(stored);
-				if (kinds.length === 0) {
-					ctx.ui.notify("spawn: no overrides to clear — profiles.ts already applies", "info");
+				// Reset is a delete: the seed writes a fresh file on the next load.
+				if (!overridesExist()) {
+					ctx.ui.notify("spawn: no profiles file — profiles.ts already applies", "info");
 					return;
 				}
-				writeOverrides({}, (message) => ctx.ui.notify(`spawn: ${message}`, "warning"));
+				let removed = "";
+				try {
+					unlinkSync(overridesPath());
+					removed = overridesPath();
+				} catch (error) {
+					ctx.ui.notify(`spawn: could not delete ${overridesPath()}: ${(error as Error).message}`, "warning");
+					return;
+				}
 				clearOverrides();
-				reload(ctx);
-				ctx.ui.notify(`spawn: cleared overrides for ${kinds.join(", ")} — profiles.ts applies`, "info");
+				// Re-seed immediately so this process matches the next one.
+				loadOverrides(SPAWN.profiles);
+				ctx.ui.notify(`spawn: deleted ${removed} — profiles.ts applies again`, "info");
 				return;
 			}
 
@@ -85,17 +95,10 @@ export function registerProfilesCommand(pi: ExtensionAPI, diagnostics: () => Pro
 
 /** Re-apply the persisted file onto a clean table, so an edit is visible without a reload. */
 function reload(ctx: ExtensionContext): void {
-	const stored = readOverrides();
-	const base = effectiveProfiles();
-	for (const [kind, patch] of Object.entries(stored)) {
-		overrideProfile(kind, { ...(base[kind] ?? { description: kind }), ...patch });
-	}
-	ctx.ui.notify(
-		hasOverrides()
-			? `spawn: ${Object.keys(stored).length} profile(s) overridden from ${OVERRIDES_FILE}`
-			: `spawn: no overrides; profiles.ts applies`,
-		"info",
-	);
+	clearOverrides();
+	loadOverrides(SPAWN.profiles, (message) => ctx.ui.notify(`spawn: ${message}`, "warning"));
+	const count = Object.keys(effectiveProfiles()).length;
+	ctx.ui.notify(`spawn: ${count} profile(s) loaded from ${OVERRIDES_FILE}`, "info");
 }
 
 async function chooseKind(ctx: ExtensionContext, kinds: string[]): Promise<string | undefined> {

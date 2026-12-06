@@ -260,7 +260,7 @@ profiles.check.ts  the resolver's contract: loud miss, ceiling, rot-warning
 tool.ts       `spawn({ kind, task })` — createAgentSession, prompt, dispose
 childMode.ts  the env var carrying the kind's mode into the child's frontliner
 commands.ts   `/spawn-profiles` — the reader *and* the editor
-overrides.ts  the persisted edits: `spawn-profiles.json` under the agent dir
+overrides.ts  the persisted table: `spawn-profiles.json` under the agent dir
 picker.ts     the model picker (filter + price) and the plain option picker
 ```
 
@@ -272,20 +272,20 @@ typo must not quietly downgrade a `review` to general work on whatever model the
 **The kind is a schema enum**, built from the profile table at load. The model cannot invent a kind,
 the schema documents the choices, and the unknown-kind error path stops being reachable.
 
-**Two layers, and an edit never touches the TypeScript.** `SPAWN.profiles` in `profiles.ts` is the
-shipped default. `/spawn-profiles` writes to `spawn-profiles.json` in the agent directory
-(`PI_CODING_AGENT_DIR`, else `~/.config/agent`), and `effectiveProfiles()` is the merged table every
-consumer reads — the resolver, the schema, the diagnostics.
+**Two files, one table, and `profiles.ts` becomes a seed.** `profiles.ts` ships the default table.
+The first load with no `spawn-profiles.json` (agent dir: `PI_CODING_AGENT_DIR`, else
+`~/.config/agent`) writes that table to the JSON **whole**, and from then on the JSON is the table.
+`effectiveProfiles()` is what every consumer reads — the resolver, the schema, the diagnostics.
 
-**The file is sparse, and JSON wins per field.** Only the fields you edited are stored, so
-`profiles.ts` stays readable as the defaults and deleting the JSON restores them. A patch that sets
-`model` leaves `thinking` to the file. A full copy would make two tables that disagree the moment
-either is edited — that is the whole reason it is sparse.
+**So editing `profiles.ts` after the first run does nothing.** It is a seed, not a live config. That
+is the deliberate trade: one file you hand-edit beats two that disagree. `reset` deletes the JSON,
+so the seed applies again. A field the JSON omits still falls back to `profiles.ts`, which makes a
+hand-edit that drops a line recoverable without a reset.
 
 **The file is untrusted input.** `readOverrides` drops unknown fields and invalid values (a thinking
-level that is not in `THINKING`, a mode not in `MODES`), and a corrupt or missing file reads as *no
-overrides* rather than failing the package. A config file that does not parse must never take the
-`spawn` tool down with it.
+level that is not in `THINKING`, a mode not in `MODES`). A corrupt file is *reported and never
+overwritten* — it may be a hand-edit with a typo, and silently replacing it would lose the edit — and
+the seed applies in the meantime, so a config file that does not parse never takes `spawn` down.
 
 **Loaded before the tool is registered.** `loadOverrides` runs first in `index.ts` because the kind
 enum is built from the table at registration; a kind that exists only in the JSON has to be in the
@@ -293,9 +293,9 @@ table before that build. An edit made through the command re-applies the file on
 it takes effect on the next `spawn`, no reload.
 
 **A kind created mid-session is not in the schema enum.** The enum is built once at registration, so
-a kind present only in the overrides resolves but cannot be *requested* by the model. That is the
-intended trade — the enum is what stops the model inventing kinds. Creating a kind requires an edit
-before the extension loads, i.e. `/reload` after writing the JSON.
+a kind present only in the file resolves but cannot be *requested* by the model. That is the
+intended trade — the enum is what stops the model inventing kinds. Adding a kind means writing it
+into the JSON (a `description` is enough) and `/reload`.
 
 **Thinking is bounded**, `SPAWN.thinkingCeiling`, because a level the model rejects fails at request
 time deep inside a run. Clamped at resolve, warned at validation.
@@ -305,11 +305,10 @@ time deep inside a run. Clamped at resolve, warned at validation.
 profile is an *error* (the model cannot pick an undescribed kind). Same shape as the old synth
 diagnostics.
 
-**Editing a profile needs `/reload` only for `profiles.ts`.** A change to the file is invisible until
-`/reload`. A change made through `/spawn-profiles` is written to the JSON and takes effect on the
-next `spawn` in **every** session, not just this one. If a spawn still uses the model you just
-replaced in `profiles.ts`, the process is running the old table; if it ignores a JSON edit, the file
-was not writable.
+**Editing a profile: the JSON is the one that works.** A change made through `/spawn-profiles` is
+written to the file and takes effect on the next `spawn` in **every** session, not just this one. If
+it seems ignored, the file was not writable — the command says so. A change to `profiles.ts` is
+invisible once the JSON exists: the seed was already written. Reset, then edit the seed.
 
 **Mode inheritance is one line, in frontliner.** A child is a fresh process with its own frontliner
 runtime, so its router runs from scratch. The kind's `mode` travels as `ZHIPYARD_CHILD_MODE`, and

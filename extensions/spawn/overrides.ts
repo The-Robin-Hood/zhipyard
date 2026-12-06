@@ -1,12 +1,13 @@
 /**
- * Persisted profile overrides: what `/spawn-profiles` changed, kept across sessions.
+ * The persisted profile table: what `spawn` actually runs on.
  *
- * Sparse on purpose. The file holds only the fields you edited, so `profiles.ts` stays readable as
- * the defaults and deleting the JSON restores them. A full copy would make two tables that disagree
- * the moment either is edited.
+ * Written whole from `profiles.ts` the first time the extension loads without it, then owned by the
+ * file. From that point `profiles.ts` is a *seed*, not a live config: editing it does nothing for a
+ * kind the file already defines. `/spawn-profiles reset` deletes the file and lets the seed apply
+ * again — that is the only path back.
  *
- * Precedence is JSON over TS, per field: an override that sets `model` leaves `thinking` to the file.
- * That is what makes an override additive rather than a fork.
+ * JSON wins outright, per field. A field the file omits falls back to `profiles.ts`, so a hand-edit
+ * that deletes a line is recoverable without a reset.
  *
  * Every failure is non-fatal. A corrupt or unreadable file means "no overrides", never a package
  * that fails to load — a config file you cannot parse must not take the tool with it.
@@ -21,8 +22,8 @@ import { overrideProfile, type SpawnProfile, THINKING, type Thinking } from "./p
 /** The file's name under the agent dir. Changing it orphans every override already written. */
 export const OVERRIDES_FILE = "spawn-profiles.json";
 
-/** An edit as stored: every field optional, because sparse. */
-export type ProfilePatch = Partial<Omit<SpawnProfile, "description">> & { description?: string };
+/** An entry as stored. Optional per field, so a hand-edit can drop a line and fall back. */
+export type ProfilePatch = Partial<SpawnProfile>;
 
 /** Where the agent keeps its config. `PI_CODING_AGENT_DIR` when set, so a check can redirect it. */
 export function agentDir(): string {
@@ -33,8 +34,8 @@ export function overridesPath(): string {
 	return join(agentDir(), OVERRIDES_FILE);
 }
 
-/** Read the file. A missing or broken file is an empty table, not an error. */
-export function readOverrides(): Record<string, ProfilePatch> {
+/** Read the file. A missing file is an empty table; a corrupt one is reported, never trusted. */
+export function readOverrides(onError?: (message: string) => void): Record<string, ProfilePatch> {
 	let text: string;
 	try {
 		text = readFileSync(overridesPath(), "utf8");
@@ -43,15 +44,29 @@ export function readOverrides(): Record<string, ProfilePatch> {
 	}
 	try {
 		const parsed: unknown = JSON.parse(text);
-		if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+		if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+			onError?.(`${overridesPath()} is not a JSON object`);
+			return {};
+		}
 		const out: Record<string, ProfilePatch> = {};
 		for (const [kind, value] of Object.entries(parsed as Record<string, unknown>)) {
 			const patch = sanitize(value);
 			if (patch) out[kind] = patch;
 		}
 		return out;
-	} catch {
+	} catch (error) {
+		onError?.(`${overridesPath()} does not parse: ${error instanceof Error ? error.message : String(error)}`);
 		return {};
+	}
+}
+
+/** True when the file exists, whatever its contents. A corrupt file must not be overwritten blind. */
+export function overridesExist(): boolean {
+	try {
+		readFileSync(overridesPath(), "utf8");
+		return true;
+	} catch {
+		return false;
 	}
 }
 
@@ -91,11 +106,30 @@ function sanitize(value: unknown): ProfilePatch | undefined {
  * Load the file into the live table. Called once at module load, so a fresh process sees persisted
  * edits before the first `spawn`. A kind the file has and `profiles.ts` does not is created.
  */
-export function loadOverrides(base: Record<string, SpawnProfile>): number {
-	const stored = readOverrides();
+export function loadOverrides(
+	base: Record<string, SpawnProfile>,
+	onError?: (message: string) => void,
+): number {
+	const stored = readOverrides(onError);
+
+	if (Object.keys(stored).length === 0) {
+		// Seed the file on first run. A corrupt file also reads as empty, so only write when there is
+		// nothing there — overwriting a file the user hand-edited would lose it.
+		if (!overridesExist()) {
+			writeOverrides(base, onError);
+			for (const [kind, profile] of Object.entries(base)) overrideProfile(kind, profile);
+			return Object.keys(base).length;
+		}
+		// Corrupt: say so, keep the seed. The file stays put until the user fixes or resets it.
+		onError?.("keeping profiles.ts; fix or reset that file");
+		for (const [kind, profile] of Object.entries(base)) overrideProfile(kind, profile);
+		return 0;
+	}
+
 	let applied = 0;
 	for (const [kind, patch] of Object.entries(stored)) {
-		const existing = base[kind] ?? { description: kind };
+		// A kind the file defines and the seed does not is created; a missing field falls back.
+		const existing = base[kind] ?? { description: (patch.description as string) ?? kind };
 		overrideProfile(kind, { ...existing, ...patch });
 		applied++;
 	}
