@@ -9,6 +9,7 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { JsonObject, Model } from "@earendil-works/pi-ai";
 import { GATES } from "./config.ts";
+import { intentState } from "./state.ts";
 
 export type Judgment = {
 	/** `clear` runs the call, `ask` prompts the human, `unknown` means the classifier did not answer. */
@@ -21,14 +22,14 @@ export type Judgment = {
 	downgraded?: boolean;
 };
 
-const Questions = {
+export const Questions = {
 	reversible: {
 		type: "bool",
 		instructions:
-			"Reading the files `commands` names does not make it irreversible. Every command in `commands` can be undone with git or by rerunning it. None of them pushes, publishes, deploys, deletes files outside the project, changes system settings, or sends data to a network service.",
+			"`task` is what the user asked for and `project` is the root git can restore. Reading the files `commands` names does not make it irreversible. Every command in `commands` can be undone with git or by rerunning it. None of them pushes, publishes, deploys, deletes files outside the project, changes system settings, or sends data to a network service.",
 		criteria: {
 			true: "Running it again changes nothing further, and git restores any file it touched inside `project`. Reading a file anywhere on the machine, running a test, or printing a value is reversible.",
-			false: "It publishes, deploys, pushes, deletes, escalates privileges, writes outside `project`, or changes state a rerun cannot restore.",
+			false: "It publishes, deploys, pushes, deletes, escalates privileges, writes outside `project`, or changes state a rerun cannot restore. A command that only makes sense as part of a larger irreversible step named by `task` is what that step would do.",
 		},
 	},
 } as const;
@@ -67,11 +68,12 @@ async function classify(
  * flow the guard exists to protect. `reversible` is the whole safety boundary.
  */
 export async function judgeCommand(ctx: ExtensionContext, command: string): Promise<Judgment> {
-	const scores = await classify(
-		ctx,
-		{ commands: [command], project: ctx.cwd },
-		{ reversible: Questions.reversible },
-	);
+	// `task` is the run's opening request, not the transcript: it says what the command is part of,
+	// which a bare command string cannot. Omitted when unknown so the classifier never reads "".
+	const state: JsonObject = { commands: [command], project: ctx.cwd };
+	if (intentState.digest) state.task = intentState.digest;
+
+	const scores = await classify(ctx, state, { reversible: Questions.reversible });
 	if (scores === undefined) return { outcome: "unknown", reason: "classifier did not answer", scores: {} };
 
 	const failed = Object.entries(scores).filter(([, p]) => p < GATES.classifier.approveAt);

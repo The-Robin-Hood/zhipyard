@@ -23,6 +23,31 @@ export const modeState: { pinned: Mode | undefined; current: Mode | undefined; r
 /** Call gates on for this run. Seeded from config, flipped by `/frontliner-guard`. */
 export const guardState = { enabled: FRONTLINER.guard };
 
+/**
+ * What the user is doing, for the classifier to judge a command against. `reversible` asked over a
+ * bare command string cannot tell `mv build.out /tmp` from a step of something much larger; the
+ * digest gives it the run's intent without shipping the transcript.
+ */
+export const intentState: { digest: string } = { digest: "" };
+
+/** Cap for the digest: enough to name the task, short enough to stay one line of classifier state. */
+const DIGEST_MAX = 400;
+
+/**
+ * `input`, not `agent_end`: the task is known when it is asked for, and a hook that does not fire
+ * (aborted run, /new mid-run) must not be what leaves the classifier guessing. A pre-seeded pin
+ * makes the objective knowable from the first tool call of the run.
+ */
+export function captureIntent(text: string): void {
+	const line = text.replace(/\s+/g, " ").trim();
+	if (line) intentState.digest = line.slice(0, DIGEST_MAX);
+}
+
+/** `session_start`: the next task is not this one, so a stale digest would mislead the first check. */
+export function resetIntent(): void {
+	intentState.digest = "";
+}
+
 /** `session_start`: the guard is a per-session posture, so /new must not inherit "off". */
 export function resetGuard(): void {
 	guardState.enabled = FRONTLINER.guard;

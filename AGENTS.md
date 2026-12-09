@@ -373,6 +373,13 @@ The run posture, independent of zeus: it owns the **tool roster**, the **system 
   classifier, never cleared by it) and a classifier judging one question — `reversible` — for
   everything else. `serves_task` was removed: it only ever added a prompt, so every reversible step
   was interrupted for looking off-task. The purpose is to stop dangerous code, not to audit intent.
+  That question is asked *informed*: the run's opening request rides the classifier state as
+  `task` (`state.ts` `captureIntent`, from the `input` hook — not `agent_end`, which an aborted run
+  never fires), because `reversible` over a bare command string cannot tell a step of a larger
+  irreversible task from a passing `mv`. The digest is capped at 400 chars and omitted when empty —
+  transcript or "" in that field are both wrong for different reasons. Do not add a "does it change
+  the system" question in front of `reversible`: mutation is already inside its two buckets, and
+  file writes are decided by path arithmetic in code, never by the model.
   Every failure mode fails closed; in `-p` a clearly reversible call runs logged instead of asking
   nobody. `approved` caches one user yes per command/path, cleared at `session_start` — a yes is
   about one call in one run, not a standing permission. The guard toggle and the mode pin reset

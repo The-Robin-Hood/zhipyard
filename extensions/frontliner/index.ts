@@ -11,7 +11,7 @@ import { clearApprovals, gate } from "./gates.ts";
 import { registerGuardCommand, registerModeCommand } from "./commands.ts";
 import { installPrompt } from "./prompt.ts";
 import { describeRoster, installRoster } from "./roster.ts";
-import { guardState, resetGuard, resetPinned } from "./state.ts";
+import { captureIntent, guardState, resetGuard, resetIntent, resetPinned } from "./state.ts";
 
 export default function (pi: ExtensionAPI): void {
 	if (!FRONTLINER.enabled) return;
@@ -25,8 +25,18 @@ export default function (pi: ExtensionAPI): void {
 		// otherwise carry over a guard the user turned off — a session silently unguarded.
 		resetGuard();
 		resetPinned();
+		resetIntent();
 		clearApprovals();
 		installRoster(pi, ctx);
+	});
+
+	// The task the classifier judges a command against. Captured on the way in so the very first
+	// tool call of a run already has it, and only the source `interactive` counts: a steered or
+	// replayed message is not the ask, and `/`-commands and `!` bash are not tasks at all.
+	pi.on("input", (event) => {
+		if (event.source !== "interactive") return;
+		if (event.text.startsWith("/") || event.text.startsWith("!")) return;
+		captureIntent(event.text);
 	});
 
 	pi.on("tool_call", async (event, ctx) => gate(event, ctx));

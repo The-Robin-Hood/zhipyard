@@ -11,6 +11,8 @@ import { installPrompt } from "../frontliner/prompt.ts";
 import { buildSections } from "../frontliner/prompt/build.ts";
 import { MODES } from "../frontliner/prompt/modes.ts";
 import { layersForSignals } from "../frontliner/prompt/routing.ts";
+import { captureIntent, intentState, resetIntent } from "../frontliner/state.ts";
+import { judgeCommand, Questions } from "../frontliner/judge.ts";
 import { BILL_SECTION, RECORD_KEY, UI_SECTION } from "./store.ts";
 import { CHILD_SECTION } from "./childSpend.ts";
 import { captureHost, priceRequest, priceUsage, resetBillingSession } from "./billing.ts";
@@ -191,6 +193,45 @@ import { captureHost, priceRequest, priceUsage, resetBillingSession } from "./bi
 	resetBillingSession();
 
 	console.log("7 · cache writes are billed at their own rate ok");
+}
+
+// 8 · the classifier is told what the run is for, and a strict subset of it. `reversible` asked over
+//     a bare command string cannot tell a step of a larger irreversible task from a passing mv, so
+//     the digest rides along — but only the digest: a transcript would put every file the user has
+//     pasted in front of a classifier, and an empty digest must be omitted rather than sent as "".
+{
+	const seen: Array<Record<string, unknown>> = [];
+	const modelRegistry = {
+		findOfType: () => ({}),
+		hasConfiguredAuth: () => true,
+		classify: async (_m: unknown, context: { state: Record<string, unknown> }) => {
+			seen.push(context.state);
+			return { stopReason: "stop", answers: { reversible: { type: "bool", probability: 0.9 } } };
+		},
+	};
+	const ctx = { cwd: "/repo", modelRegistry, hasUI: true } as never;
+
+	resetIntent();
+	await judgeCommand(ctx, "mv build.out /tmp");
+	assert.deepEqual(Object.keys(seen[0]).sort(), ["commands", "project"], "an unknown task is omitted, never sent empty");
+
+	captureIntent("publish the release, tag and push to npm");
+	await judgeCommand(ctx, "mv build.out /tmp");
+	assert.equal(seen[1].task, "publish the release, tag and push to npm", "the run's ask reaches the classifier");
+	assert.match(Questions.reversible.instructions, /`task`/, "the question must explain the field it is given");
+
+	// Process memory: /new reuses the process, so a stale digest would judge the next task's first
+	// command against the previous task's intent.
+	resetIntent();
+	await judgeCommand(ctx, "mv build.out /tmp");
+	assert.equal("task" in seen[2], false, "a new session starts with no task");
+
+	// The digest is capped, so one pasted file cannot become the classifier state.
+	captureIntent("x".repeat(5_000));
+	assert.equal(intentState.digest.length, 400, "the digest has a ceiling");
+	resetIntent();
+
+	console.log("8 · the classifier sees the run's intent, and only that ok");
 }
 
 console.log("ALL INVARIANT CHECKS PASSED");
